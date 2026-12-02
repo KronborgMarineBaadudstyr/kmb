@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { getCurrentAdmin } from '@/lib/admin-auth'
 import { createServiceClient } from '@/lib/supabase/server'
 import { campaignCompliance, type CampaignCompliance } from '@/lib/shop/offers'
+import { CreateCampaign } from './_create-campaign'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,34 +33,43 @@ async function saveCampaign(formData: FormData) {
   if (status === 'active' && kind === 'individual' && (!start || !end)) fejl = 'Et aktivt tilbud skal have både start- og slutdato'
   else if (start && end && end < start) fejl = 'Slutdatoen ligger før startdatoen'
   if (fejl) redirect(`/admin/tilbud?fejl=${encodeURIComponent(fejl)}`)
-  const { error } = await createServiceClient().from('campaigns')
-    .update({ start_date: start || null, end_date: end || null, status, updated_at: new Date().toISOString() })
-    .eq('id', id)
+  // Sæt fra den gamle Bundler-side styres af is_active (og starts_at/ends_at)
+  const update = kind === 'bundle'
+    ? { start_date: start || null, end_date: end || null, starts_at: start || null, ends_at: end ? `${end}T23:59:59` : null, is_active: status === 'active', status, updated_at: new Date().toISOString() }
+    : { start_date: start || null, end_date: end || null, status, updated_at: new Date().toISOString() }
+  const { error } = await createServiceClient().from('campaigns').update(update).eq('id', id)
   if (error) redirect(`/admin/tilbud?fejl=${encodeURIComponent(error.message)}`)
   revalidatePath('/admin/tilbud')
   redirect('/admin/tilbud?gemt=1')
 }
 
-type DealCampaign = { id: string; name: string; type: string; status: string; discount_type: string | null; discount_value: number | null
-  bundle_qty: number | null; kit_price: number | null; start_date: string | null; end_date: string | null; campaign_products: { product_id: string }[] }
+type DealCampaign = { id: string; name: string; type: string | null; record_type: string | null; status: string; is_active: boolean | null
+  discount_type: string | null; discount_value: number | null; discount_pct: number | null
+  bundle_qty: number | null; kit_price: number | null; start_date: string | null; end_date: string | null
+  starts_at: string | null; ends_at: string | null; campaign_products: { product_id: string }[] }
 
 export default async function OffersPage({ searchParams }: { searchParams: Promise<{ fejl?: string; gemt?: string }> }) {
   const sp = await searchParams
   const [campaigns, { data: dealRows }] = await Promise.all([
     campaignCompliance(),
     createServiceClient().from('campaigns')
-      .select('id, name, type, status, discount_type, discount_value, bundle_qty, kit_price, start_date, end_date, campaign_products ( product_id )')
-      .in('type', ['bundle_qty', 'bundle_kit']).order('created_at', { ascending: false }).limit(50),
+      .select('id, name, type, record_type, status, is_active, discount_type, discount_value, discount_pct, bundle_qty, kit_price, start_date, end_date, starts_at, ends_at, campaign_products ( product_id )')
+      .or('type.in.(bundle_qty,bundle_kit),record_type.eq.bundle').order('created_at', { ascending: false }).limit(50),
   ])
-  const deals = (dealRows ?? []) as DealCampaign[]
+  // Sæt fra den gamle Bundler-side vises som sæt; deres status er is_active
+  const deals = ((dealRows ?? []) as DealCampaign[]).map(d => d.record_type === 'bundle' ? {
+    ...d, type: 'bundle_kit', kind: 'bundle', status: d.is_active === false ? 'draft' : 'active',
+    discount_value: d.discount_value ?? d.discount_pct,
+    start_date: d.start_date ?? d.starts_at?.slice(0, 10) ?? null, end_date: d.end_date ?? d.ends_at?.slice(0, 10) ?? null,
+  } : { ...d, kind: d.type ?? '' })
 
   return (
     <div className="p-8 max-w-6xl space-y-5">
       <div>
-        <h2 className="text-2xl font-bold text-gray-900 mb-1">Tilbud i shoppen</h2>
+        <h2 className="text-2xl font-bold text-gray-900 mb-1">Tilbud &amp; kampagner</h2>
         <p className="text-sm text-gray-500 max-w-3xl">
-          Kampagner med rabat på enkelte varer (oprettes under <Link href="/admin/pricing" className="underline">Prissætning</Link>) vises
-          i shoppen med førpris, &quot;Spar&quot; og slutdato — men kun når reglerne for prismarkedsføring er opfyldt. Ellers vises varen til normalpris, og grunden står her.
+          Her oprettes og styres alle kampagner: tilbud (nedsat pris i en periode), mængderabat og sæt. De vises i shoppen med
+          førpris, &quot;Spar&quot; og slutdato — men kun når reglerne for prismarkedsføring er opfyldt. Ellers vises varen til normalpris, og grunden står her.
         </p>
       </div>
 
@@ -74,6 +84,8 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
           <li>Efter tilbuddet kan varen først komme på tilbud igen, når normalprisen har gjaldt i 30 dage.</li>
         </ul>
       </details>
+
+      <CreateCampaign />
 
       {sp.fejl && <div className="text-sm bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-2">{sp.fejl}</div>}
       {sp.gemt && <div className="text-sm bg-green-50 border border-green-200 text-green-800 rounded-lg px-4 py-2">Kampagnen er gemt — se herunder, om varerne vises.</div>}
@@ -157,9 +169,9 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
       <div className="pt-4 border-t border-gray-200">
         <h3 className="text-lg font-semibold text-gray-900">Sæt og mængderabat</h3>
         <p className="text-sm text-gray-500 max-w-3xl mt-1">
-          Mængderabat (køb mindst N stk.) og sæt/kit (alle varerne samlet) fra Prissætning vises på produktsiden og trækkes automatisk i kurven,
+          Mængderabat (køb mindst N stk.) og sæt (alle varerne samlet) vises på produktsiden og trækkes automatisk i kurven,
           når kampagnen er <strong>Aktiv</strong> og inden for datoerne (slutdato er valgfri). &quot;Spar&quot; og &quot;normalt X kr.&quot; vises kun, når varernes
-          enkeltpriser har gjaldt i mindst 30 dage (retningslinjerne pkt. 8–9). Sæt fra Bundler &amp; Kampagner styres af deres egen Aktiv-knap.
+          enkeltpriser har gjaldt i mindst 30 dage (retningslinjerne pkt. 8–9).
         </p>
       </div>
       {deals.length === 0 && <p className="text-sm text-gray-500">Ingen sæt- eller mængdekampagner.</p>}
@@ -178,7 +190,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
           </div>
           <form action={saveCampaign} className="px-4 py-2 bg-gray-50 flex flex-wrap items-end gap-3 text-sm">
             <input type="hidden" name="id" value={d.id} />
-            <input type="hidden" name="kind" value={d.type} />
+            <input type="hidden" name="kind" value={d.kind} />
             <label className="flex flex-col text-xs text-gray-500">Start
               <input type="date" name="start_date" defaultValue={d.start_date ?? ''} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900" />
             </label>
