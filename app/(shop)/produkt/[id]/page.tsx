@@ -93,7 +93,7 @@ async function RelatedProducts({ id, category }: { id: string; category: string 
     <>
       <div className="ls-section-header" style={{ marginTop: 48 }}>
         <h2>Flere i {category}</h2>
-        <Link href={`/kategorier/${slugify(category)}`}>Se alle</Link>
+        <Link href={`/kategorier/${slugify(category)}`} className="ls-btn">Se alle</Link>
       </div>
       <div className="ls-prodgrid ls-prodgrid--related">
         {related.map(r => <ProductCard key={r.id} product={r as any} />)}

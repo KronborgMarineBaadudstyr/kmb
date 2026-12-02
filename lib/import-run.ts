@@ -108,13 +108,23 @@ export const identicalOnly: DuplicatePolicy = entries => sameEntries(entries) ? 
 
 // Samme vare to gange, hvor kun prisfelterne afviger → den dyreste. Engholm eksporterer udgaven på bagkort/hænger
 // ("H" i deres varenummer) som en ekstra linje med lidt højere pris, og det er den, butikken bruger.
-export function preferHighestPrice(priceKey: string, why: string): DuplicatePolicy {
+// Linjerne er samme vare uanset forskelle (fx Engholms udgave med/uden bagkort): brug den billigste.
+// Kun hvis felterne i `mustMatch` (fx EAN) er forskellige, er det måske to forskellige varer → admin vælger.
+// Uafgjort pris → den med flest på lager (`stockKey`), ellers den første.
+export function sameProductCheapest(priceKey: string, why: string, opts: { mustMatch?: string[]; stockKey?: string } = {}): DuplicatePolicy {
   return entries => {
     if (sameEntries(entries)) return { index: 0, why: 'Linjerne er ens' }
-    const diff = differingKeys(entries)
-    if (!diff.length || !diff.every(k => /pris/i.test(k))) return null
+    for (const k of opts.mustMatch ?? []) {
+      const vals = new Set(entries.map(e => e[k]).filter(v => v !== null && v !== undefined && v !== '').map(String))
+      if (vals.size > 1) return null
+    }
+    const price = (e: DuplicateEntry) => { const n = Number(e[priceKey]); return n > 0 ? n : Infinity }
+    const stock = (e: DuplicateEntry) => Number(opts.stockKey ? e[opts.stockKey] ?? 0 : 0) || 0
     let index = 0
-    entries.forEach((e, i) => { if (Number(e[priceKey] ?? 0) > Number(entries[index][priceKey] ?? 0)) index = i })
+    entries.forEach((e, i) => {
+      const best = entries[index]
+      if (price(e) < price(best) || (price(e) === price(best) && stock(e) > stock(best))) index = i
+    })
     return { index, why }
   }
 }
