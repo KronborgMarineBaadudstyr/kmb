@@ -6,7 +6,7 @@ import { flagRecentlyImportedForReview } from '@/lib/review-checker'
 import { syncImagesToProduct } from './image-sync'
 import { enrichMatchedProduct } from './product-enrichment'
 import { batchEanLookup, type EanMatch } from './ean-lookup'
-import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, batchClock } from '@/lib/import-run'
+import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, batchClock, stockQty } from '@/lib/import-run'
 
 // Columbus Marine bruger to XML-filer:
 //   ColumbusCommonStock.xml — fælles sortiment (alle kunder)
@@ -153,12 +153,13 @@ export async function importColumbus(
 
     // Sorteret efter varenummer — en fortsat kørsel springer dem over, der allerede er behandlet
     const { products, total } = await prepareImportItems(SUPPLIER_ID, all, p => String(p.ItemId), p => ({
+      'Varenr.':     String(p.ItemId),
       'Navn':        p.Text || null,
       'Indkøbspris': p.SalesPrice      > 0 ? p.SalesPrice      : null,
       'Vejl. pris':  p.GrossSalesPrice > 0 ? p.GrossSalesPrice : null,
-      'EAN':         p.EAN && String(p.EAN) !== '0' ? String(p.EAN) : null,
       'Lager':       Number(p.InStock) || 0,
       'Varegruppe':  p.ItemGroup || null,
+      'EAN':         p.EAN && String(p.EAN) !== '0' ? String(p.EAN) : null,
     }), { resume })
 
     onProgress({
@@ -223,7 +224,7 @@ export async function importColumbus(
       for (const p of batch) {
         const ean    = (p.EAN && String(p.EAN) !== '0') ? String(p.EAN) : null
         const skuStr = String(p.ItemId)
-        const qty    = Number(p.InStock) || 0
+        const qty    = stockQty(p.InStock)
 
         const description = formatDescription(p.PipedItemDetailsText)
 

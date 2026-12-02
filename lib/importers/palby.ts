@@ -6,7 +6,7 @@ import { Writable } from 'stream'
 import { syncImagesToProduct } from './image-sync'
 import { enrichMatchedProduct } from './product-enrichment'
 import { batchEanLookup, type EanMatch } from './ean-lookup'
-import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, batchClock } from '@/lib/import-run'
+import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, batchClock, stockQty } from '@/lib/import-run'
 
 // Palby FTP fil-stier
 const FILES = {
@@ -281,12 +281,13 @@ export async function importPalby(
 
     // Sorteret efter varenummer — en fortsat kørsel springer dem over, der allerede er behandlet
     const { products, total } = await prepareImportItems(SUPPLIER_ID, all, p => p.ItemId, p => ({
+      'Varenr.':     p.ItemId,
       'Navn':        p.Caption || p.Productname || null,
       'Indkøbspris': parseNumber(p.SalesPrice),
       'Vejl. pris':  parseNumber(p.RecommendedRetailPrice),
-      'EAN':         p.Barcode || null,
       'Variant':     p.VariantName || null,
       'Master':      p.MasterItemId || null,
+      'EAN':         p.Barcode || null,
     }), { resume })
 
     onProgress({
@@ -681,7 +682,7 @@ async function applyStockRows(
     for (const row of batch) {
       const sku = String(row.ItemId)
       const id  = idBySku[sku]
-      const qty = Number(row.OnHandAvailPhysical) || 0
+      const qty = stockQty(row.OnHandAvailPhysical)
 
       if (!id) { skipped++; continue }
 

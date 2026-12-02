@@ -59,13 +59,15 @@ type ImportProgress = {
 }
 
 // Leverandører med implementeret import + evt. krav
-const IMPORT_CONFIG: Record<string, { endpoint: string; needsFtp?: boolean; needsFile?: boolean }> = {
-  Engholm:              { endpoint: '/api/import/engholm'    },
-  Palby:                { endpoint: '/api/import/palby',      needsFtp: true },
-  Scanmarine:           { endpoint: '/api/import/scanmarine' },
+// Importen kører på serveren via cron-ruterne (lib/cron-schedule.ts) — samme vej som om natten. Kun HF Industri
+// importeres fra en fil, som uploades her (/api/import/hf-industri).
+const IMPORT_CONFIG: Record<string, { endpoint?: string; needsFtp?: boolean; needsFile?: boolean }> = {
+  Engholm:              {},
+  Palby:                { needsFtp: true },
+  Scanmarine:           {},
   'HF Industri Marine': { endpoint: '/api/import/hf-industri', needsFile: true },
-  'Columbus Marine':    { endpoint: '/api/import/columbus' },
-  'Kap-Horn':           { endpoint: '/api/import/kaphorn' },
+  'Columbus Marine':    {},
+  'Kap-Horn':           {},
 }
 
 const FORMAT_LABELS: Record<string, string> = {
@@ -274,94 +276,59 @@ export default function SuppliersPage() {
     fetch('/api/admin/cron').then(r => r.ok ? r.json() : null).then(j => j && setCron(j)).catch(() => {})
   }, [])
 
-  async function runCron(supplierName: string) {
-    const paths = cronPathsFor(supplierName).filter(p => p.kind === 'products')
-    if (!paths.length) return
-    setCronMsg(m => ({ ...m, [supplierName]: 'Starter…' }))
-    const r = await fetch('/api/admin/cron', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: paths[0].path }) })
-    const j = await r.json().catch(() => ({}))
-    setCronMsg(m => ({ ...m, [supplierName]:
-      j.status === 202 ? 'Startet på serveren — kører i dele uden browseren. Opdatér siden om lidt for at se fremdriften.'
-      : j.ok ? 'Kørt færdig.'
-      : j.status === 401 ? 'Afvist (401): CRON_SECRET passer ikke — det er derfor, de automatiske kørsler ikke starter.'
-      : `Fejl: ${j.error ?? j.status ?? r.status}` }))
-    reloadSuppliers()
-  }
-
   function reloadSuppliers() {
     fetch('/api/suppliers').then(r => r.json()).then(j => setSuppliers(j.data ?? []))
   }
 
-  function startImport(supplier: Supplier, mode?: string) {
-    if (importing) return
-
+  // Al import (undtagen HF Industris fil) kører på serveren via samme cron-rute som om natten — i dele, uden browseren.
+  // Knappen starter kørslen; siden henter status hvert 5. sekund, indtil kørslen har gemt sit resultat.
+  const [serverRuns, setServerRuns] = useState<Record<string, { kind: 'products' | 'stock'; since: string }>>({})
+  async function startImport(supplier: Supplier, mode?: string) {
+    if (serverRuns[supplier.id]) return
     const cfg = IMPORT_CONFIG[supplier.name]
-    if (!cfg) {
-      alert(`Import er endnu ikke implementeret for ${supplier.name}`)
-      return
-    }
-
-    if (cfg.needsFtp && !supplier.ftp_host) {
+    if (cfg?.needsFtp && !supplier.ftp_host) {
       alert(`${supplier.name}: FTP-adgang er endnu ikke konfigureret.\nKontakt leverandøren for login og opdater leverandøren i Supabase.`)
       return
     }
-
-    setImporting(supplier.id)
-    setProgress(null)
-
-    let url = cfg.endpoint
-    if (mode) url += `?mode=${mode}`
-
-    progressRef.current = null
     const kind = mode === 'stock' || mode === 'stock-full' ? 'stock' : 'products'
+    const path = cronPathsFor(supplier.name).find(p => p.kind === kind)?.path
+    if (!path) { alert(`${supplier.name}: der er ingen ${kind === 'stock' ? 'lager' : 'produkt'}-import`); return }
+    const since = new Date().toISOString()
+    setServerRuns(r => ({ ...r, [supplier.id]: { kind, since } }))
+    setCronMsg(m => ({ ...m, [supplier.id]: 'Starter på serveren…' }))
+    const r = await fetch('/api/admin/cron', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, full: mode === 'stock-full' }),
+    })
+    const j = await r.json().catch(() => ({}))
+    setCronMsg(m => ({ ...m, [supplier.id]:
+      j.status === 202 ? 'Kører på serveren i dele — du kan godt lukke siden. Status opdateres her.'
+      : j.ok ? 'Færdig.'
+      : j.status === 401 ? 'Afvist (401): CRON_SECRET passer ikke.'
+      : `Fejl: ${j.error ?? j.status ?? r.status}` }))
+    if (j.status !== 202) setServerRuns(rr => { const n = { ...rr }; delete n[supplier.id]; return n })
+    reloadSuppliers()
+  }
 
-    // Store importer (Palby, Columbus) kører i dele á ca. 3½ min. Melder en del 'partial',
-    // åbnes næste del med ?continue=1, og den fortsætter fra det varenummer, serveren har gemt.
-    const connect = (src: string) => {
-      const es = new EventSource(src)
-      esRef.current = es
-      let finished = false
-
-      es.onmessage = (e) => {
-        const data: ImportProgress = JSON.parse(e.data)
-        progressRef.current = data
-        if (data.stage === 'partial') {
-          finished = true
-          es.close()
-          setProgress({ ...data, message: `${data.message} (del ${chunkRef.current + 1} færdig)` })
-          chunkRef.current++
-          if (esRef.current === es) connect(cfg.endpoint + (cfg.endpoint.includes('?') ? '&' : '?') + 'continue=1')
-          return
-        }
-        setProgress(data)
-        if (data.stage === 'done' || data.stage === 'error') {
-          finished = true
-          es.close()
-          setLastImported(supplier.id)
-          setImporting(null)
-          reloadSuppliers()   // serveren har gemt "Seneste kørsel", før den sendte done/error
-        }
-      }
-
-      es.onerror = () => {
-        if (finished) return
-        // Forbindelsen blev afbrudt før importen meldte færdig — typisk fordi den ramte Vercels tidsgrænse (5 min)
-        es.close()
-        setImporting(null)
-        setLastImported(supplier.id)
-        const p = progressRef.current
-        const aborted: ImportProgress = {
-          ...(p ?? { total: 0, processed: 0, matched: 0, staged: 0, updated: 0, errors: 0 }),
-          stage: 'error',
-          message: `Importen blev afbrudt${p?.processed ? ` efter ${p.processed.toLocaleString('da-DK')} af ${p.total.toLocaleString('da-DK')} varer` : ''} — sandsynligvis ramte den tidsgrænsen på 5 minutter. Det der nåede at blive importeret er gemt, men resten mangler.`,
-        }
-        setProgress(aborted)
-        saveImportSummary(supplier.id, aborted, kind).then(reloadSuppliers)
+  // Hent status, mens en kørsel startet herfra er i gang. Slut, når serveren har gemt et færdigt resultat efter start.
+  useEffect(() => {
+    const ids = Object.keys(serverRuns)
+    if (!ids.length) return
+    const t = setInterval(reloadSuppliers, 5000)
+    return () => clearInterval(t)
+  }, [serverRuns])
+  useEffect(() => {
+    for (const [id, run] of Object.entries(serverRuns)) {
+      const s = suppliers.find(x => x.id === id)
+      const sum = s?.sync_state?.[run.kind === 'stock' ? 'last_stock_summary' : 'last_products_summary'] as ImportSummary | undefined
+      const finished = sum && sum.stage !== 'partial' && sum.timestamp >= run.since
+      const stale = Date.now() - Date.parse(run.since) > 45 * 60_000
+      if (finished || stale) {
+        setServerRuns(rr => { const n = { ...rr }; delete n[id]; return n })
+        setCronMsg(m => ({ ...m, [id]: '' }))
       }
     }
-    chunkRef.current = 0
-    connect(url)
-  }
+  }, [suppliers, serverRuns])
 
   async function startFileImport(supplier: Supplier) {
     if (importing) return
@@ -383,7 +350,7 @@ export default function SuppliersPage() {
     const url = cfg.endpoint
 
     try {
-      const response = await fetch(url, { method: 'POST', body: formData })
+      const response = await fetch(url!, { method: 'POST', body: formData })
       if (!response.ok || !response.body) {
         throw new Error(`HTTP fejl: ${response.status}`)
       }
@@ -443,7 +410,7 @@ export default function SuppliersPage() {
         </div>
       )}
       {cron?.secret && (
-        <p className="mb-4 text-xs text-gray-500">Automatiske kørsler er sat op (CRON_SECRET findes, {cron.env}). Brug &quot;Kør automatisk nu&quot; for at teste — den kører på serveren i dele, også når du lukker siden.</p>
+        <p className="mb-4 text-xs text-gray-500">Automatiske kørsler er sat op (CRON_SECRET findes, {cron.env}). Knapperne herunder starter samme import som om natten — på serveren i dele, også når du lukker siden.</p>
       )}
 
       {/* Leverandørliste */}
@@ -506,10 +473,7 @@ export default function SuppliersPage() {
                           if (lines.length === 0) return <span className="text-gray-500">{IMPORT_CONFIG[s.name]?.needsFile ? 'Nej — manuel filupload' : 'Nej — kun manuel import'}</span>
                           return <>
                             {lines.map((l, i) => <span key={i}>{i > 0 && ' · '}{KIND_LABEL[l.kind]} {l.text}</span>)}
-                            {cron?.secret && cronPathsFor(s.name).some(p => p.kind === 'products') && (
-                              <button onClick={() => runCron(s.name)} className="ml-3 text-xs text-blue-600 hover:underline">Kør automatisk nu</button>
-                            )}
-                            {cronMsg[s.name] && <span className="block text-xs text-gray-600 mt-0.5 ml-28">{cronMsg[s.name]}</span>}
+                            {cronMsg[s.id] && <span className="block text-xs text-gray-600 mt-0.5 ml-28">{serverRuns[s.id] && '⏳ '}{cronMsg[s.id]}</span>}
                           </>
                         })()}
                       </div>
@@ -522,7 +486,7 @@ export default function SuppliersPage() {
                       {(() => {
                         // Serveren noterer når en kørsel starter. Er den nyere end seneste afsluttede, blev den ikke færdig.
                         const started = typeof s.sync_state?.last_run_started_at === 'string' ? s.sync_state.last_run_started_at : null
-                        if (!started || importing === s.id) return null
+                        if (!started || importing === s.id || serverRuns[s.id]) return null
                         const finished = [lastSummary, ...getSummaries(s)].filter((x): x is ImportSummary => !!x)
                           .map(x => new Date(x.timestamp).getTime())
                         if (finished.some(t => t >= new Date(started).getTime())) return null
@@ -584,7 +548,7 @@ export default function SuppliersPage() {
                             <span className="text-xs text-gray-400">Lager:</span>
                             <button
                               onClick={() => startImport(s, 'stock-full')}
-                              disabled={!!importing}
+                              disabled={!!serverRuns[s.id]}
                               title="Henter komplet lagerstatus-fil fra Palby FTP og opdaterer alle kendte produkter. Brug ved første opsætning."
                               className="px-3 py-1.5 text-xs bg-teal-50 text-teal-700 border border-teal-200 rounded-lg hover:bg-teal-100 disabled:opacity-40"
                             >
@@ -592,7 +556,7 @@ export default function SuppliersPage() {
                             </button>
                             <button
                               onClick={() => startImport(s, 'stock')}
-                              disabled={!!importing}
+                              disabled={!!serverRuns[s.id]}
                               title="Henter kun nye delta-lagerfiler siden sidst — hurtig opdatering. Kræver at 'Fuld opdatering' er kørt mindst én gang."
                               className="px-3 py-1.5 text-xs bg-teal-50 text-teal-700 border border-teal-200 rounded-lg hover:bg-teal-100 disabled:opacity-40"
                             >
@@ -601,11 +565,23 @@ export default function SuppliersPage() {
                           </div>
                         )}
 
+                        {/* Lager (andre end Palby, som har sine egne knapper ovenfor) */}
+                        {s.name !== 'Palby' && cronPathsFor(s.name).some(p => p.kind === 'stock') && (
+                          <button
+                            onClick={() => startImport(s, 'stock')}
+                            disabled={!!serverRuns[s.id]}
+                            title="Henter leverandørens lagerstatus og opdaterer lagertal på kendte varer."
+                            className="px-3 py-1.5 text-xs bg-teal-50 text-teal-700 border border-teal-200 rounded-lg hover:bg-teal-100 disabled:opacity-40"
+                          >
+                            {serverRuns[s.id]?.kind === 'stock' ? 'Opdaterer lager…' : 'Opdatér lager'}
+                          </button>
+                        )}
+
                         {/* Produkt-import */}
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => startImport(s)}
-                            disabled={!!importing}
+                            disabled={!!serverRuns[s.id]}
                             title={
                               s.name === 'Palby'
                                 ? 'Henter komplet produktfil fra Palby FTP, matcher via EAN og opdaterer produkt-leverandør data. Ukendte produkter sendes til gennemgang.'
@@ -621,7 +597,7 @@ export default function SuppliersPage() {
                             }
                             className="px-4 py-2 text-sm bg-gray-900 text-white rounded-lg hover:bg-gray-700 disabled:opacity-40"
                           >
-                            Importér produkter
+                            {serverRuns[s.id]?.kind === 'products' ? 'Importerer…' : 'Importér produkter'}
                           </button>
                         </div>
                       </div>

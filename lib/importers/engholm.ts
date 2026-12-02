@@ -4,7 +4,7 @@ import { flagRecentlyImportedForReview } from '@/lib/review-checker'
 import { syncImagesToProduct } from './image-sync'
 import { enrichMatchedProduct } from './product-enrichment'
 import { batchEanLookup, type EanMatch } from './ean-lookup'
-import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, sameProductCheapest, batchClock } from '@/lib/import-run'
+import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, sameProductCheapest, batchClock, stockQty } from '@/lib/import-run'
 
 const SUPPLIER_ID = '37d879e5-c0f7-48ae-b514-168264c80f9f'
 const API_URL     = 'https://www.engholm.dk/api/products'
@@ -135,18 +135,19 @@ export async function importEngholm(
   const plain = new Set(json.products.map(p => p.sku))
   const all = json.products.map(p => {
     const base = /^(\d+)H$/i.exec(p.sku)?.[1]
-    return base && plain.has(base) ? { ...p, sku: base } : p
+    return base && plain.has(base) ? { ...p, sku: base, origSku: p.sku } : p
   })
 
   // Sorteret efter varenummer, hvert varenummer én gang — en fortsat kørsel springer de behandlede over
   const { products, total } = await prepareImportItems(SUPPLIER_ID, all, p => p.sku, p => ({
+    'Varenr.':      (p as EngholmProduct & { origSku?: string }).origSku ?? p.sku,   // Engholms eget nr. (med H, hvis linjen er lagt sammen)
     'Navn':         decode(p.title),
     'Indkøbspris':  p.price  > 0 ? p.price  : null,
     'Vejl. pris':   p.retail > 0 ? p.retail : null,
-    'EAN':          p.gtin || null,
     'Enhed':        p.unit || null,
     'Lager':        p.stock ?? null,
     'Sidst ændret': p.lastUpdate || null,
+    'EAN':          p.gtin || null,
   }), { resume, policy: sameProductCheapest('Indkøbspris',
     'Med/uden bagkort (H) er samme vare — den billigste indkøbspris bruges', { mustMatch: ['EAN'], stockKey: 'Lager' }) })
   onProgress({
@@ -231,9 +232,9 @@ export async function importEngholm(
         supplier_product_name:   decodedTitle,
         purchase_price:          p.price  > 0 ? p.price  : null,
         recommended_sales_price: p.retail > 0 ? p.retail : null,
-        supplier_stock_quantity: p.stock  ?? 0,
+        supplier_stock_quantity: stockQty(p.stock),
         supplier_stock_reserved: 0,
-        item_status:             (p.stock ?? 0) > 0 ? 'active' : 'out_of_stock',
+        item_status:             stockQty(p.stock) > 0 ? 'active' : 'out_of_stock',
         supplier_images:         engholmImages,
         // Nye dedikerede kolonner
         manufacturer_sku:        p.nautiskVarenr || null,

@@ -67,7 +67,7 @@ function suggestPrice(purchasePrice: number | null, markup: number): number | nu
 
 // ── Juster priser panel ───────────────────────────────────────────────────────
 type AdjustMode = 'percentage' | 'fixed' | 'amount'
-type AdjustField = 'sales_price' | 'sale_price'
+type AdjustField = 'sales_price'
 
 function AdjustPricesPanel({
   products,
@@ -78,7 +78,7 @@ function AdjustPricesPanel({
   onClose: () => void
   onDone: (updatedIds: string[]) => void
 }) {
-  const [field,   setField]   = useState<AdjustField>('sales_price')
+  const field: AdjustField = 'sales_price'
   const [mode,    setMode]    = useState<AdjustMode>('percentage')
   const [value,   setValue]   = useState<string>('')
   const [saving,  setSaving]  = useState(false)
@@ -120,23 +120,11 @@ function AdjustPricesPanel({
         </div>
 
         <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
-          {/* Prisfelt */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">Juster</label>
-            <div className="flex gap-2">
-              {([['sales_price', 'Salgspris'], ['sale_price', 'Tilbudspris']] as const).map(([v, l]) => (
-                <button key={v} onClick={() => setField(v)}
-                  className={`flex-1 py-1.5 text-sm rounded-lg border transition-colors ${field === v ? 'border-blue-500 bg-blue-50 text-blue-700 font-medium' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
-                  {l}
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-gray-400 mt-1.5">
-              {field === 'sales_price'
-                ? 'Salgspris er den normale pris kunden ser og betaler.'
-                : 'Tilbudspris er en midlertidig kampagnepris oven på salgsprisen. Produkter uden en eksisterende tilbudspris springes over ved "% ændring" — brug "Fast pris" eller "Beløb ±" for at sætte en ny tilbudspris fra bunden.'}
-            </p>
-          </div>
+          {/* Kun salgsprisen justeres her — tilbud laves under Tilbud & kampagner (med førpris og regler) */}
+          <p className="text-xs text-gray-500">
+            Justerer <strong>salgsprisen</strong> (den normale pris kunden ser og betaler). Tilbud, mængderabat og sæt laves
+            under <a href="/admin/tilbud" className="underline">Tilbud &amp; kampagner</a>.
+          </p>
 
           {/* Justeringsmetode */}
           <div>
@@ -222,239 +210,6 @@ function AdjustPricesPanel({
 // ── Kampagne-panel ────────────────────────────────────────────────────────────
 type CampaignType = 'individual' | 'bundle_qty' | 'bundle_kit'
 type DiscountType = 'percentage' | 'fixed_price' | 'fixed_amount'
-
-function CampaignPanel({
-  products,
-  onClose,
-  onDone,
-}: {
-  products: ListProduct[]
-  onClose: () => void
-  onDone: () => void
-}) {
-  const [name,         setName]         = useState('')
-  const [description,  setDescription]  = useState('')
-  const [type,         setType]         = useState<CampaignType>('individual')
-  const [discountType, setDiscountType] = useState<DiscountType>('percentage')
-  const [discountVal,  setDiscountVal]  = useState('')
-  const [bundleQty,    setBundleQty]    = useState('2')
-  const [kitPrice,     setKitPrice]     = useState('')
-  const [startDate,    setStartDate]    = useState('')
-  const [endDate,      setEndDate]      = useState('')
-  const [applyPrices,  setApplyPrices]  = useState(true)
-  const [saving,       setSaving]       = useState(false)
-  const [msg,          setMsg]          = useState<string | null>(null)
-
-  const dVal = discountVal === '' ? null : Number(discountVal)
-
-  function previewSalePrice(salesPrice: number | null): number | null {
-    if (salesPrice == null || dVal == null) return null
-    if (discountType === 'percentage')   return Math.round(salesPrice * (1 - dVal / 100) * 100) / 100
-    if (discountType === 'fixed_amount') return Math.round((salesPrice - dVal) * 100) / 100
-    if (discountType === 'fixed_price')  return dVal
-    return null
-  }
-
-  async function create() {
-    if (!name.trim()) { setMsg('Angiv et kampagnenavn'); return }
-    setSaving(true); setMsg(null)
-
-    const productItems = products.map(p => ({
-      product_id:  p.id,
-      sales_price: p.sales_price ?? 0,
-      sale_price:  type === 'individual' ? (previewSalePrice(p.sales_price) ?? undefined) : undefined,
-    }))
-
-    const res = await fetch('/api/campaigns', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: name.trim(), description: description.trim() || undefined,
-        type, discount_type: discountType,
-        discount_value: dVal ?? undefined,
-        bundle_qty:     type === 'bundle_qty'  ? Number(bundleQty)  : undefined,
-        kit_price:      type === 'bundle_kit'  ? Number(kitPrice)   : undefined,
-        start_date:     startDate || undefined,
-        end_date:       endDate   || undefined,
-        status: 'draft',
-        products: productItems,
-        apply_prices: applyPrices && type === 'individual',
-      }),
-    })
-    const json = await res.json()
-    if (json.error) { setMsg('Fejl: ' + json.error); setSaving(false); return }
-    setMsg(`✓ Kampagne "${name}" oprettet med ${json.products_added} produkter`)
-    setTimeout(() => { onDone(); onClose() }, 1000)
-  }
-
-  const TYPES: [CampaignType, string, string][] = [
-    ['individual',  'Enkeltvis rabat',  'Hvert valgt produkt får sin egen tilbudspris'],
-    ['bundle_qty',  'Mængderabat',      'Rabat når kunden køber mindst X af SAMME vare'],
-    ['bundle_kit',  'Bundle / Kit',     'Rabat når kunden køber ALLE valgte varer sammen'],
-  ]
-  const DTYPES: [DiscountType, string][] = [
-    ['percentage',   '% rabat af salgspris'],
-    ['fixed_amount', 'Fast beløb i rabat'],
-    ['fixed_price',  'Fast tilbudspris'],
-  ]
-
-  return (
-    <>
-      <div className="fixed inset-0 bg-black/30 z-40" onClick={onClose} />
-      <div className="fixed right-0 top-0 h-full w-[520px] bg-white shadow-xl z-50 flex flex-col">
-        <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between shrink-0">
-          <div>
-            <h3 className="font-semibold text-gray-900">Opret kampagne</h3>
-            <p className="text-xs text-gray-400 mt-0.5">{products.length} {products.length === 1 ? 'produkt' : 'produkter'} i kampagnen</p>
-          </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
-        </div>
-
-        <div className="flex-1 overflow-auto px-6 py-5 space-y-5">
-          {/* Navn */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1">Kampagnenavn</label>
-            <p className="text-xs text-amber-600 mb-1.5">⚠ Kan være synligt for kunden som forklaring på prisen</p>
-            <input value={name} onChange={e => setName(e.target.value)} placeholder="F.eks. Sommersalg 2026"
-              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1">Beskrivelse (valgfri)</label>
-            <p className="text-xs text-amber-600 mb-1.5">⚠ Kan være synligt for kunden — beskriv tilbuddet som om kunden læser det</p>
-            <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} placeholder="F.eks. &quot;Spar 20% på alt tilbehør i juli måned. Rabatten trækkes automatisk i kurven.&quot;"
-              className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none" />
-          </div>
-
-          {/* Kampagnetype */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">Kampagnetype</label>
-            <div className="space-y-2">
-              {TYPES.map(([v, label, desc]) => (
-                <label key={v} className={`flex items-start gap-3 px-3 py-2.5 rounded-lg border cursor-pointer transition-colors ${type === v ? 'border-blue-400 bg-blue-50' : 'border-gray-200 hover:bg-gray-50'}`}>
-                  <input type="radio" checked={type === v} onChange={() => setType(v)} className="mt-0.5 accent-blue-600 shrink-0" />
-                  <div>
-                    <div className="text-sm font-medium text-gray-800">{label}</div>
-                    <div className="text-xs text-gray-400 mt-0.5">{desc}</div>
-                  </div>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          {/* Rabat-konfiguration — skjul bundle_kit discount for kit (bruger kit_price i stedet) */}
-          {type !== 'bundle_kit' && (
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">Rabat</label>
-              <div className="flex gap-2 mb-2">
-                {DTYPES.map(([v, l]) => (
-                  <button key={v} onClick={() => setDiscountType(v)}
-                    className={`flex-1 py-1.5 text-xs rounded-lg border transition-colors ${discountType === v ? 'border-blue-500 bg-blue-50 text-blue-700 font-medium' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>
-                    {l}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-2">
-                <input type="number" step="0.01" value={discountVal} onChange={e => setDiscountVal(e.target.value)}
-                  placeholder={discountType === 'percentage' ? '10' : '50'}
-                  className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                <span className="text-sm text-gray-500">{discountType === 'percentage' ? '%' : 'kr'}</span>
-              </div>
-            </div>
-          )}
-
-          {/* Bundle qty */}
-          {type === 'bundle_qty' && (
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">Minimumsantal for rabat</label>
-              <input type="number" min={2} value={bundleQty} onChange={e => setBundleQty(e.target.value)}
-                className="w-32 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
-              <p className="text-xs text-gray-400 mt-1">Kunden skal købe mindst {bundleQty} enheder for at få rabatten</p>
-            </div>
-          )}
-
-          {/* Kit price */}
-          {type === 'bundle_kit' && (
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">Samlet kit-pris (alle {products.length} produkter)</label>
-              <div className="flex items-center gap-2">
-                <input type="number" step="0.01" value={kitPrice} onChange={e => setKitPrice(e.target.value)} placeholder="699"
-                  className="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                <span className="text-sm text-gray-500">kr</span>
-              </div>
-              {kitPrice && (
-                <p className="text-xs text-gray-400 mt-1">
-                  Normalpriser tilsammen: {products.reduce((s, p) => s + (p.sales_price ?? 0), 0).toLocaleString('da-DK')} kr
-                  {' '}→ Rabat: {(products.reduce((s, p) => s + (p.sales_price ?? 0), 0) - Number(kitPrice)).toLocaleString('da-DK')} kr
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Datoer */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">Startdato (valgfri)</label>
-              <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-1.5">Slutdato (valgfri)</label>
-              <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
-            </div>
-          </div>
-
-          {/* Anvend priser */}
-          {type === 'individual' && (
-            <label className="flex items-center gap-2.5 cursor-pointer">
-              <input type="checkbox" checked={applyPrices} onChange={e => setApplyPrices(e.target.checked)} className="w-4 h-4 accent-blue-600" />
-              <div>
-                <span className="text-sm text-gray-800">Anvend tilbudspriser på produkterne nu</span>
-                <p className="text-xs text-gray-400">Sætter sale_price på hvert produkt baseret på rabatten</p>
-              </div>
-            </label>
-          )}
-
-          {/* Produkt-liste preview */}
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">Produkter i kampagnen</label>
-            <div className="space-y-1.5 max-h-52 overflow-y-auto">
-              {products.map(p => {
-                const preview = type === 'individual' ? previewSalePrice(p.sales_price) : null
-                return (
-                  <div key={p.id} className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-50 border border-gray-100">
-                    {p.primary_image_url
-                      // eslint-disable-next-line @next/next/no-img-element
-                      ? <img src={p.primary_image_url} alt="" className="w-7 h-7 object-contain rounded shrink-0" />
-                      : <div className="w-7 h-7 rounded bg-gray-200 shrink-0" />}
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs font-medium text-gray-800 truncate">{p.name}</div>
-                    </div>
-                    <div className="text-xs text-right shrink-0">
-                      {p.sales_price != null && <span className="text-gray-500">{p.sales_price.toLocaleString('da-DK')} kr</span>}
-                      {preview != null && (
-                        <span className="ml-1.5 text-red-600 font-medium">→ {preview.toLocaleString('da-DK')} kr</span>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          {msg && <div className={`text-sm px-3 py-2 rounded-lg ${msg.startsWith('Fejl') ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>{msg}</div>}
-        </div>
-
-        <div className="px-6 py-4 border-t border-gray-200 flex gap-2 shrink-0">
-          <button onClick={create} disabled={saving || !name.trim()}
-            className="flex-1 px-4 py-2 text-sm bg-gray-900 text-white rounded-lg hover:bg-gray-700 disabled:opacity-40 font-medium">
-            {saving ? 'Opretter…' : 'Opret kampagne'}
-          </button>
-          <button onClick={onClose} className="px-4 py-2 text-sm border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50">Annuller</button>
-        </div>
-      </div>
-    </>
-  )
-}
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 type PricingResponse = {
@@ -611,13 +366,7 @@ export default function PricingPage() {
           onDone={() => { if (tab === 'adjust') loadAll(); else loadPricing(); setCheckedIds(new Set()) }}
         />
       )}
-      {panel === 'campaign' && (
-        <CampaignPanel
-          products={checkedProducts}
-          onClose={() => setPanel(null)}
-          onDone={() => { loadPricing(); setCheckedIds(new Set()) }}
-        />
-      )}
+
 
       {/* Header */}
       <div className="bg-white border-b border-gray-200 px-6 py-4 shrink-0">
@@ -717,7 +466,7 @@ export default function PricingPage() {
                 {tab !== 'adjust' && <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wide">Indkøbspris</th>}
                 {tab === 'has_vejl' && <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wide">Vejl. pris</th>}
                 {tab !== 'adjust' && <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wide">Beregnet ({markup}%)</th>}
-                {tab === 'adjust' && <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wide">Tilbudspris</th>}
+
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wide">Salgspris</th>
                 {tab !== 'adjust' && <th className="px-4 py-3 w-40" />}
               </tr>
@@ -776,11 +525,7 @@ export default function PricingPage() {
                         {calc != null ? <span className="text-sm text-blue-600 font-mono">{calc.toLocaleString('da-DK')} kr</span> : <span className="text-xs text-gray-300">—</span>}
                       </td>
                     )}
-                    {tab === 'adjust' && (
-                      <td className="px-4 py-2 text-right" onClick={e => e.stopPropagation()}>
-                        {lp.sale_price != null ? <span className="text-sm text-red-600 font-medium">{lp.sale_price.toLocaleString('da-DK')} kr</span> : <span className="text-xs text-gray-300">—</span>}
-                      </td>
-                    )}
+
                     <td className="px-4 py-2 text-right" onClick={e => e.stopPropagation()}>
                       <PriceInput value={p.sales_price} onSave={v => saveSalesPrice(p.id, v)} placeholder="Sæt pris…" />
                     </td>
@@ -827,7 +572,7 @@ export default function PricingPage() {
       {/* Footer hint */}
       {!loading && searchFiltered.length > 0 && checkedIds.size === 0 && (
         <div className="bg-white border-t border-gray-100 px-6 py-2 text-xs text-gray-400 text-center shrink-0">
-          Markér produkter for at justere priser eller oprette kampagne · Klik på salgspris for at redigere
+          Markér produkter for at justere salgsprisen · Klik på salgspris for at redigere
         </div>
       )}
 
@@ -840,10 +585,7 @@ export default function PricingPage() {
               className="px-4 py-1.5 text-sm bg-white border border-blue-300 text-blue-700 rounded-lg hover:bg-blue-100 font-medium transition-colors">
               ✏️ Juster priser
             </button>
-            <button onClick={() => setPanel('campaign')}
-              className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition-colors">
-              🎯 Opret kampagne
-            </button>
+            <a href="/admin/tilbud" className="px-4 py-1.5 text-sm text-blue-700 hover:underline">Tilbud &amp; kampagner →</a>
           </div>
           <button onClick={() => setCheckedIds(new Set())} className="ml-auto text-sm text-blue-500 hover:text-blue-700">
             Fravælg alle

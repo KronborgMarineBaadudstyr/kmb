@@ -67,6 +67,13 @@ export type RunContext = {
 
 export const NO_CHUNKING: RunContext = { resume: null, deadline: 0 }
 
+// Leverandørlager som helt tal (product_suppliers.supplier_stock_quantity er integer). Leverandører opgiver lager
+// med decimaler for metervarer (Engholm: "35.5") og nogle gange negativt ("-169.5") — rundes ned og mindst 0.
+export function stockQty(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(',', '.'))
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
+}
+
 // Stopur til opdelte kørsler: kaldes før hver batch. Siger "tiden er gået", hvis den næste batch risikerer at
 // løbe over deadline — ud fra den langsomste batch indtil nu (+50 %, mindst 10 s). Før stoppede vi først, når
 // deadline var passeret, og én langsom batch kunne så ramme Vercels hårde grænse på 5 min (kørslen blev dræbt).

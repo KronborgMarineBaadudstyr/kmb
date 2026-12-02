@@ -1,4 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
+import { stockQty } from '@/lib/import-run'
 import { XMLParser } from 'fast-xml-parser'
 import * as ftp from 'basic-ftp'
 import { Writable } from 'stream'
@@ -538,7 +539,7 @@ export async function syncKapHornStock(
         const sku = String(row.ArtNr ?? '').trim()
         if (!sku) { processed++; continue }
 
-        const qty       = toNum(row.LagerNU) ?? 0
+        const qty       = stockQty(row.LagerNU)
         const firstFree = strOrNull(row['First-Free'])
         const status    = String(row.status ?? '').trim()
 
