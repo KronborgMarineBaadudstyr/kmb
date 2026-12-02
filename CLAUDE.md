@@ -22,8 +22,8 @@ app/
     products/           # Produktkatalog
     inventory/          # Lagerbeholdning
   api/
-    import/             # SSE-streams til manuel import (engholm, palby, scanmarine, columbus, kaphorn)
-    cron/               # Vercel cron endpoints
+    import/             # kun hf-industri (fil-upload, SSE) — al anden import kører via cron/
+    cron/               # Vercel cron endpoints — også det Leverandørers knapper kalder (via /api/admin/cron)
     suppliers/          # CRUD leverandører + PATCH sync_state
     staging/            # GET list, [id]/suggestions, [id]/action
     matching/           # run (SSE), groups (GET), [id] (PATCH), [id]/create-product (POST)
@@ -69,6 +69,8 @@ vercel.json             # Cron job schedules
 ### Kap-Horn — priser
 - Feltet `VejlInclMoms` står **uden moms** trods navnet (bekræftet af butikken). Importen ganger med 1,25, fordi `recommended_sales_price` overalt er vejl. udsalgspris **inkl. moms** (bruges direkte som salgspris). `extra_data.vejl_excl_moms` = tallet fra filen. Indkøbspris findes ikke i feedet
 - Konvention for alle leverandører: `purchase_price` ekskl. moms, `recommended_sales_price` og `sales_price` inkl. moms
+- Lager: `supplier_stock_quantity` er heltal — brug `stockQty()` (`lib/import-run.ts`): decimaler (metervarer, Engholm "35.5") rundes ned, negativt → 0. Før gav decimaler fejlen "invalid input syntax for type integer" og varen blev ikke opdateret
+- Dubletoversigten viser leverandørens varenr. først (`'Varenr.'` i describe — for Engholm det oprindelige nr. med H) og EAN sidst
 
 ### Scanmarine
 - CSV download URL: `https://scanmarine.dk/api/produkter`
@@ -125,11 +127,13 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 | `/api/cron/sync-palby-stock` | 07:00 | Palby lager (delta) |
 | `/api/cron/sync-kaphorn-stock` | 07:30 | Kap-Horn lager |
 
+**Én måde at importere på:** al import (undtagen HF Industris fil) kører via cron-ruterne — om natten fra Vercel, og fra Leverandørers knapper ("Importér produkter", "Opdatér lager", Palbys "Fuld opdatering" = `?full=1`) via `POST /api/admin/cron`, der kalder samme rute med `CRON_SECRET`. Kørslen sker på serveren i dele uden browseren; siden henter status hvert 5. sekund, til et færdigt resultat er gemt. De gamle browser-importer (`/api/import/{engholm,palby,scanmarine,columbus,kaphorn}`) og `sync-all` er fjernet.
+
 **Registrering af kørsler:** alle `/api/import/*` og `/api/cron/*` går gennem `trackImport()` (`lib/import-run.ts`), som gemmer `sync_state.last_run_started_at` ved start og `last_import_summary` + `last_products_summary`/`last_stock_summary` (resultat, kilde manuel/automatisk, varighed) ved slut — før done/error sendes til browseren. Leverandører (`/admin/suppliers`) viser automatiske tider læst fra `vercel.json` (`lib/cron-schedule.ts` — nye cron-ruter skal tilføjes i `ROUTES` dér), seneste kørsel pr. type og "Ufuldført" hvis en kørsel startede uden at blive færdig (fx Vercels tidsgrænse). Leverandørens `sync_interval_hours` bruges ikke til visning.
 
-**Opdelte kørsler (Engholm, Palby, Columbus):** produktimporten kan ikke nå alle varer på Vercels 5 min, så den kører i dele á ca. 3½ min (`trackImport({ resumable, resume })` → `RunContext { resume, deadline }`). Varerne behandles sorteret efter varenummer (`remainingAfterCursor()`); når deadline er nået, melder importøren `partial` med en cursor (sidste varenummer + tællere), som gemmes i `sync_state.products_cursor`. Næste del kaldes med `?continue=1`: cron-ruterne svarer straks 202 og kører delen i `after()`, og kalder så sig selv (`lib/import-chain.ts`, Bearer CRON_SECRET); manuelle kørsler fortsættes af browseren. Afslutning (sidst synkroniseret, review-tjek fra kørslens start) sker kun i sidste del. Maks 30 dele; en ny kørsel uden `continue` starter forfra. Nye store importører: tag `RunContext` som option og brug `batchClock(deadline).timeUp()` før hver batch — den stopper, hvis næste batch risikerer at løbe over (langsomste batch × 1,5, mindst 10 s); kun at tjekke `Date.now() > deadline` lod én langsom batch ramme Vercels 5 min, så delen blev dræbt. Engholm kører batches á 50
+**Opdelte kørsler (Engholm, Palby, Columbus):** produktimporten kan ikke nå alle varer på Vercels 5 min, så den kører i dele á ca. 3½ min (`trackImport({ resumable, resume })` → `RunContext { resume, deadline }`). Varerne behandles sorteret efter varenummer (`remainingAfterCursor()`); når deadline er nået, melder importøren `partial` med en cursor (sidste varenummer + tællere), som gemmes i `sync_state.products_cursor`. Næste del kaldes med `?continue=1`: cron-ruterne svarer straks 202 og kører delen i `after()`, og kalder så sig selv (`lib/import-chain.ts`, Bearer CRON_SECRET). Afslutning (sidst synkroniseret, review-tjek fra kørslens start) sker kun i sidste del. Maks 30 dele; en ny kørsel uden `continue` starter forfra. Nye store importører: tag `RunContext` som option og brug `batchClock(deadline).timeUp()` før hver batch — den stopper, hvis næste batch risikerer at løbe over (langsomste batch × 1,5, mindst 10 s); kun at tjekke `Date.now() > deadline` lod én langsom batch ramme Vercels 5 min, så delen blev dræbt. Engholm kører batches á 50
 
-**Automatiske kørsler virker kun med `CRON_SECRET` sat i Vercel (Production) + redeploy** — ellers afviser cron-ruterne Vercels kald med 401. Leverandører viser en rød advarsel, når den mangler (`GET /api/admin/cron`), og "Kør automatisk nu" pr. leverandør (`POST /api/admin/cron` kalder cron-ruten med nøglen — samme vej som om natten, kører i dele på serveren uden browseren)
+**Automatiske kørsler virker kun med `CRON_SECRET` sat i Vercel (Production) + redeploy** — ellers afviser cron-ruterne Vercels kald med 401. Leverandører viser en rød advarsel, når den mangler (`GET /api/admin/cron`), og knapperne kalder cron-ruterne via `POST /api/admin/cron`
 
 ## Sortiment (Indstillinger → Sortiment, `/admin/sortiment?tab=…`)
 Erstatter de tidligere sider Kategorier, Produkttyper og Kategori-søgefiltre (gamle URL'er viderestiller). Faner i `sortiment/_tabs/`:

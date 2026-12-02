@@ -19,11 +19,12 @@ export async function GET() {
 // og i dele på serveren uden browseren). Bruges til at teste opsætningen og til store importer som Engholm.
 export async function POST(request: Request) {
   const denied = await requireAdmin(); if (denied) return denied
-  const { path } = await request.json().catch(() => ({})) as { path?: string }
+  const { path, full } = await request.json().catch(() => ({})) as { path?: string; full?: boolean }
   if (!path || !isCronPath(path)) return NextResponse.json({ error: 'Ukendt kørsel' }, { status: 400 })
   const secret = process.env.CRON_SECRET
   if (!secret) return NextResponse.json({ error: 'CRON_SECRET er ikke sat på serveren — se vejledningen øverst på siden' }, { status: 400 })
   const url = new URL(path, request.url)
+  if (full && path === '/api/cron/sync-palby-stock') url.searchParams.set('full', '1')
   const headers: Record<string, string> = { Authorization: `Bearer ${secret}` }
   if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) headers['x-vercel-protection-bypass'] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
   try {
