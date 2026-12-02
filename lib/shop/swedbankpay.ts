@@ -12,6 +12,9 @@ import { decryptSecret } from '@/lib/secrets'
 //   4. Capture (POST …/captures) når varen sendes/udleveres — dansk regel: først trække ved levering
 //      Cancel  (POST …/cancellations) hvis ordren annulleres før capture
 //   Callback (POST til callbackUrl) er en sikkerhedsnet: vi henter altid status med GET selv.
+//   Reversal (POST …/reversals) refunderer et trukket beløb — helt eller delvist, flere gange. Fuld refusion → status Reversed.
+//   orderItems (varelinjer) sendes ved oprettelse, capture og reversal, så Merchant Portal viser linjerne. Summen skal give
+//   præcis transaktionens beløb — ellers sendes ingen linjer (toOrderItems() returnerer null), så et køb aldrig blokeres.
 //   Abort (PATCH paymentorder, operation "Abort") lukker en ubetalt betaling, før en ny oprettes til samme ordre —
 //   ellers kan kunden stadig betale den gamle (anden fane, MobilePay-appen), og den kender vi ikke længere.
 //
@@ -87,7 +90,7 @@ export type PaymentOrderResponse = {
   paymentOrder: {
     id: string; status: 'Initialized' | 'Paid' | 'Failed' | 'Cancelled' | 'Aborted' | string
     amount: number; vatAmount: number
-    remainingCaptureAmount?: number; remainingCancellationAmount?: number
+    remainingCaptureAmount?: number; remainingCancellationAmount?: number; remainingReversalAmount?: number
     paid?: { id: string; instrument?: string; transactionType?: 'Authorization' | 'Sale' | string; amount?: number; details?: PaidDetails }
   }
   operations: Operation[]
@@ -96,8 +99,34 @@ export type PaymentOrderResponse = {
 export const toMinor = (kr: number) => Math.round(kr * 100)
 export const vatOf   = (minor: number) => Math.round(minor / 5)          // 25 % moms inkluderet i beløbet → moms = beløb/5
 
+// ── Varelinjer (orderItems) ──────────────────────────────────────────────────────
+export type SwedbankOrderItem = {
+  reference: string; name: string; type: 'PRODUCT' | 'SHIPPING_FEE'; class: string
+  quantity: number; quantityUnit: string; unitPrice: number; vatPercent: number; amount: number; vatAmount: number
+}
+export type OrderItems = { items: SwedbankOrderItem[]; vatAmount: number }
+export type ItemSource = { reference: string; name: string; qty: number; unitPriceKr: number; amountKr: number; type?: 'PRODUCT' | 'SHIPPING_FEE' }
+
+// Varer (og fragt) → Swedbanks varelinjer. Beløb i øre inkl. 25 % moms. null hvis summen ikke rammer beløbet præcist.
+export function toOrderItems(src: ItemSource[], expectedMinor: number): OrderItems | null {
+  const items: SwedbankOrderItem[] = src.filter(s => s.qty > 0 && s.amountKr > 0).map(s => {
+    const amount = toMinor(s.amountKr)
+    const unit   = toMinor(s.unitPriceKr)
+    const exact  = Number.isInteger(s.qty) && unit * s.qty === amount     // ellers: 1 linje med hele beløbet
+    const type   = s.type ?? 'PRODUCT'
+    return {
+      reference: s.reference.replace(/\s+/g, '').slice(0, 50) || (type === 'SHIPPING_FEE' ? 'FRAGT' : 'VARE'),
+      name: (s.name || 'Vare').slice(0, 100), type, class: type === 'SHIPPING_FEE' ? 'Fragt' : 'Varer',
+      quantity: exact ? s.qty : 1, quantityUnit: 'pcs', unitPrice: exact ? unit : amount,
+      vatPercent: 2500, amount, vatAmount: vatOf(amount),
+    }
+  })
+  if (!items.length || items.reduce((n, i) => n + i.amount, 0) !== expectedMinor) return null
+  return { items, vatAmount: items.reduce((n, i) => n + i.vatAmount, 0) }
+}
+
 // Unik reference pr. handling (Swedbank: A-Za-z0-9, højst 30 tegn — bruges til "exactly-once")
-export function payeeReference(orderNumber: string, kind: 'P' | 'C' | 'X'): string {
+export function payeeReference(orderNumber: string, kind: 'P' | 'C' | 'X' | 'R'): string {
   const base = orderNumber.replace(/[^A-Za-z0-9]/g, '').slice(0, 14)
   return `${base}${kind}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.slice(0, 30)
 }
@@ -105,15 +134,17 @@ export function payeeReference(orderNumber: string, kind: 'P' | 'C' | 'X'): stri
 export async function createPaymentOrder(cfg: SwedbankConfig, o: {
   orderNumber: string; total: number; userAgent: string; site: string; payerIp?: string
   completeUrl: string; cancelUrl: string; callbackUrl: string; termsUrl: string
+  orderItems?: OrderItems | null
 }): Promise<{ id: string; redirectUrl: string; payeeReference: string }> {
   const amount = toMinor(o.total)
+  const items  = o.orderItems && o.orderItems.items.reduce((n, i) => n + i.amount, 0) === amount ? o.orderItems : null
   const ref = payeeReference(o.orderNumber, 'P')
   const r = await call<PaymentOrderResponse>(cfg, 'POST', '/psp/paymentorders', {
     paymentOrder: {
       operation:   'Purchase',
       currency:    'DKK',
       amount,
-      vatAmount:   vatOf(amount),
+      vatAmount:   items ? items.vatAmount : vatOf(amount),
       description: `Ordre ${o.orderNumber} — LoveSailing`.slice(0, 40),
       userAgent:   o.userAgent || 'Mozilla/5.0',
       language:    'da-DK',
@@ -130,6 +161,7 @@ export async function createPaymentOrder(cfg: SwedbankConfig, o: {
         payeeName:      cfg.payeeName || 'LoveSailing',
         orderReference: o.orderNumber,
       },
+      ...(items ? { orderItems: items.items } : {}),
     },
   }, { payerIp: o.payerIp })
   const redirect = r.operations?.find(op => op.rel === 'redirect-checkout')?.href
@@ -146,14 +178,36 @@ function operation(po: PaymentOrderResponse, rel: string): string | null {
 }
 
 // Træk det reserverede beløb (hele eller en del). Kræver operationen "capture" på betalingen.
-export async function capturePayment(cfg: SwedbankConfig, id: string, orderNumber: string, amountKr?: number) {
+export async function capturePayment(cfg: SwedbankConfig, id: string, orderNumber: string, amountKr?: number, orderItems?: OrderItems | null) {
   const po = await getPaymentOrder(cfg, id)
   const href = operation(po, 'capture')
   if (!href) throw new SwedbankError('Betalingen kan ikke trækkes (ingen capture-operation — allerede trukket, annulleret eller ikke betalt)', 409, po)
   const amount = amountKr != null ? toMinor(amountKr) : (po.paymentOrder.remainingCaptureAmount ?? po.paymentOrder.amount)
+  const items  = orderItems && orderItems.items.reduce((n, i) => n + i.amount, 0) === amount ? orderItems : null
   return call<unknown>(cfg, 'POST', href, {
-    transaction: { description: `Levering af ordre ${orderNumber}`.slice(0, 40), amount, vatAmount: vatOf(amount), payeeReference: payeeReference(orderNumber, 'C') },
+    transaction: {
+      description: `Levering af ordre ${orderNumber}`.slice(0, 40), amount, vatAmount: items ? items.vatAmount : vatOf(amount),
+      payeeReference: payeeReference(orderNumber, 'C'), ...(items ? { orderItems: items.items } : {}),
+    },
   })
+}
+
+// Refundér (hele eller en del af) et trukket beløb. Returnerer betalingen efter refusionen.
+export async function reversePayment(cfg: SwedbankConfig, id: string, orderNumber: string, amountMinor: number, reason: string, orderItems?: OrderItems | null) {
+  const po = await getPaymentOrder(cfg, id)
+  const href = operation(po, 'reversal')
+  if (!href) throw new SwedbankError('Betalingen kan ikke refunderes (ingen reversal-operation — ikke trukket endnu, eller allerede refunderet)', 409, po)
+  const left = po.paymentOrder.remainingReversalAmount
+  if (left != null && amountMinor > left) throw new SwedbankError(`Der kan højst refunderes ${(left / 100).toLocaleString('da-DK', { minimumFractionDigits: 2 })} kr på denne betaling`, 409, po)
+  const items = orderItems && orderItems.items.reduce((n, i) => n + i.amount, 0) === amountMinor ? orderItems : null
+  await call<unknown>(cfg, 'POST', href, {
+    transaction: {
+      description: (reason || `Refusion af ordre ${orderNumber}`).slice(0, 40), amount: amountMinor,
+      vatAmount: items ? items.vatAmount : vatOf(amountMinor), payeeReference: payeeReference(orderNumber, 'R'),
+      ...(items ? { orderItems: items.items } : {}),
+    },
+  })
+  return getPaymentOrder(cfg, id)
 }
 
 // Frigiv reservationen (ordre annulleret før capture)

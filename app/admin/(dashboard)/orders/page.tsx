@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation'
 import { createServiceClient } from '@/lib/supabase/server'
 import { getCurrentAdmin } from '@/lib/admin-auth'
 import { SHIPPING_METHODS, isShippingMethod } from '@/lib/shop/shipping'
-import { confirmationPath, captureOrderPayment, cancelOrderPayment } from '@/lib/shop/payment'
+import { confirmationPath, captureOrderPayment, cancelOrderPayment, refundOrderPayment } from '@/lib/shop/payment'
+import { RefundForm } from './_refund-form'
 import { sendEmail, escapeHtml, siteUrl, fmtKr } from '@/lib/shop/email'
 import { getStore, pickupPlaceHtml, type StoreInfo } from '@/lib/shop/store'
 import { orderedQty, type OrderedEntry } from '@/lib/purchasing'
@@ -29,7 +30,7 @@ const PAYMENT: Record<string, { label: string; cls: string }> = {
 }
 const PICKUP_UNPAID = { label: 'Betales ved afhentning', cls: 'bg-purple-50 text-purple-700 border-purple-200' }
 
-type Line     = { cart_id: string; sku: string; name: string; qty: number; price: number; line_total: number; reserved_qty?: number; ordered?: OrderedEntry[] }
+type Line     = { cart_id: string; sku: string; name: string; qty: number; price: number; line_total: number; reserved_qty?: number; refunded_qty?: number; ordered?: OrderedEntry[] }
 
 // Lager følger status: annulleret frigiver, afsluttet trækker fra, åben (gen)reserverer
 async function applyStock(orderId: string, status: string, actor: string) {
@@ -119,6 +120,27 @@ async function markPickedUpPaid(formData: FormData) {
   revalidatePath('/admin/orders')
 }
 
+// Refundér valgte varer/fragt via Swedbank Pay (lib/shop/payment.ts → refundOrderPayment)
+async function refundOrder(formData: FormData) {
+  'use server'
+  const me = await getCurrentAdmin()
+  if (!me) redirect('/login')
+  const id = String(formData.get('id') ?? '')
+  const orderNo = String(formData.get('order_number') ?? '')
+  const lines: Record<number, number> = {}
+  for (const [k, v] of formData.entries()) {
+    const m = /^qty_(\d+)$/.exec(k)
+    if (m && Number(v) > 0) lines[Number(m[1])] = Number(v)
+  }
+  const r = await refundOrderPayment(id, me.email, {
+    lines, shipping: formData.get('shipping') === 'on', restock: formData.get('restock') === 'on', reason: String(formData.get('reason') ?? ''),
+  })
+  revalidatePath('/admin/orders')
+  const back = `/admin/orders?q=${encodeURIComponent(orderNo)}`
+  if ('error' in r) redirect(`${back}&err=${encodeURIComponent(r.error)}`)
+  redirect(`${back}&ok=${encodeURIComponent(`Refunderet ${kr(r.amount)}${r.full ? ' — hele betalingen er nu refunderet' : ''}.`)}`)
+}
+
 function readyEmailHtml(o: {
   id: string; order_number: string; customer_info: unknown; line_items: unknown; order_total: number
   payment_method: string | null; payment_status: string; access_token: string | null
@@ -150,13 +172,14 @@ type OrderListRow = {
   id: string; order_number: string | null; source: string; status: string; payment_status: string; payment_method: string | null
   email: string | null; customer_info: unknown; line_items: unknown; shipping_method: string; order_total: number
   customer_note: string | null; ordered_at: string; ready_at: string | null; stock_state: string | null; payment_card?: unknown
+  payment_provider: string | null; shipping_total: number | null
 }
 
-export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; err?: string; kilde?: string }> }) {
-  const { status, q, err, kilde } = await searchParams
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; err?: string; ok?: string; kilde?: string }> }) {
+  const { status, q, err, ok, kilde } = await searchParams
   const pos = kilde === 'pos'           // kassesalg (importeret fra kassesystemet) — vises kun når de vælges
   const orderNo = q?.trim() || null     // fra Indkøb: vis én ordre, foldet ud
-  const COLS = 'id, order_number, source, status, payment_status, payment_method, email, customer_info, line_items, shipping_method, order_total, customer_note, ordered_at, ready_at, stock_state'
+  const COLS = 'id, order_number, source, status, payment_status, payment_method, email, customer_info, line_items, shipping_method, order_total, customer_note, ordered_at, ready_at, stock_state, payment_provider, shipping_total'
   const load = (cols: string) => {
     let query = createServiceClient().from('orders').select(cols)
       .order('ordered_at', { ascending: false })
@@ -171,6 +194,16 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   if (res.error && /payment_card/.test(res.error.message)) res = await load(COLS)
   const { error } = res
   const orders = res.data as unknown as OrderListRow[] | null
+
+  // Refusioner (payment_events 'refunded') for online-betalte ordrer på siden: historik + om fragten er refunderet
+  type RefundEvent = { order_id: string; created_at: string; data: { amount?: number; shipping?: boolean; reason?: string | null; by?: string; lines?: { name: string; qty: number }[] } | null }
+  const onlineIds = (orders ?? []).filter(o => o.payment_provider === 'swedbankpay').map(o => o.id)
+  const refunds = new Map<string, RefundEvent[]>()
+  if (onlineIds.length) {
+    const { data: ev } = await createServiceClient().from('payment_events')
+      .select('order_id, created_at, data').eq('type', 'refunded').in('order_id', onlineIds).order('created_at')
+    for (const e of (ev ?? []) as RefundEvent[]) refunds.set(e.order_id, [...(refunds.get(e.order_id) ?? []), e])
+  }
 
   return (
     <div className="p-8 max-w-6xl">
@@ -197,6 +230,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       </div>
 
       {err && <p className="mb-4 text-sm bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-2">Betalingen: {err}. Ordrens status er ikke ændret.</p>}
+      {ok && <p className="mb-4 text-sm bg-green-50 border border-green-200 text-green-800 rounded-lg px-4 py-2">✓ {ok}</p>}
       {error && <p className="text-sm text-red-600 mb-4">Kunne ikke hente ordrer: {error.message}</p>}
       {!error && (orders ?? []).length === 0 && (
         <div className="bg-white rounded-lg border border-dashed border-gray-300 p-10 text-center text-sm text-gray-400">
@@ -248,6 +282,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                         <td className="py-1.5 pr-3 text-gray-500 tabular-nums w-10">{l.qty}×</td>
                         <td className="py-1.5 pr-3 text-gray-900">
                           {l.name}<span className="ml-2 font-mono text-xs text-gray-400">{l.sku}</span>
+                          {(l.refunded_qty ?? 0) > 0 && <div className="text-xs text-red-700">{l.refunded_qty} refunderet</div>}
                           {tracked && <StockNote qty={Number(l.qty) || 0} reserved={l.reserved_qty ?? 0} ordered={Array.isArray(l.ordered) ? l.ordered : []} deducted={o.stock_state === 'deducted'} />}
                         </td>
                         <td className="py-1.5 text-right tabular-nums text-gray-700 whitespace-nowrap">{kr(l.line_total)}</td>
@@ -304,6 +339,43 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                       </button>
                     </form>
                   )}
+
+                  {o.payment_provider === 'swedbankpay' && (o.payment_status === 'paid' || o.payment_status === 'refunded') && (() => {
+                    const done = refunds.get(o.id) ?? []
+                    const refundedTotal = done.reduce((s, e) => s + (Number(e.data?.amount) || 0), 0)
+                    return (
+                      <div className="border-t border-gray-100 pt-3 space-y-2">
+                        {done.length > 0 && (
+                          <div className="text-xs text-gray-600 space-y-1">
+                            <p className="font-semibold text-gray-700">Refunderet i alt {kr(refundedTotal)}</p>
+                            {done.map((e, i) => (
+                              <p key={i}>
+                                {new Date(e.created_at).toLocaleDateString('da-DK')} · {kr(Number(e.data?.amount) || 0)}
+                                {e.data?.lines?.length ? ` · ${e.data.lines.map(x => `${x.qty} × ${x.name}`).join(', ')}` : ''}
+                                {e.data?.shipping ? ' · fragt' : ''}
+                                {e.data?.reason ? ` · ${e.data.reason}` : ''}
+                                {e.data?.by ? <span className="text-gray-400"> · {e.data.by}</span> : null}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                        {o.payment_status === 'paid' && (
+                          <details className="group/refund">
+                            <summary className="cursor-pointer text-xs font-medium text-red-700 hover:underline list-none">Refundér…</summary>
+                            <div className="mt-2">
+                              <RefundForm orderId={o.id} orderNumber={o.order_number ?? ''} action={refundOrder}
+                                shipping={Number(o.shipping_total) || 0}
+                                shippingRefunded={done.some(e => e.data?.shipping === true)}
+                                lines={lines.map((l, i) => ({
+                                  index: i, name: l.name, sku: l.sku, price: Number(l.price) || 0,
+                                  refunded: l.refunded_qty ?? 0, remaining: Math.max(0, (Number(l.qty) || 0) - (l.refunded_qty ?? 0)),
+                                }))} />
+                            </div>
+                          </details>
+                        )}
+                      </div>
+                    )
+                  })()}
 
                   <form action={updateStatus} className="flex gap-2">
                     <input type="hidden" name="id" value={o.id} />
