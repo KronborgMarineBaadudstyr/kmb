@@ -10,7 +10,7 @@ export default function Loading() {
           <div className="ls-skel" style={{ width: '85%', height: 32 }} />
           <div className="ls-skel" style={{ width: 120, height: 28 }} />
           <div className="ls-skel" style={{ width: '100%', height: 64 }} />
-          <div className="ls-skel" style={{ width: '100%', height: 48, borderRadius: 999 }} />
+          <div className="ls-skel" style={{ width: '100%', height: 48, borderRadius: 0 }} />
         </div>
       </div>
     </div>

@@ -76,7 +76,7 @@ export default async function PaymentReturnPage({ params, searchParams }: {
         <input type="hidden" name="id" value={order.id} />
         <input type="hidden" name="t" value={order.access_token} />
         <PendingSubmit label="Prøv at betale igen" pendingLabel="Åbner betaling…" className="ls-btn-primary" />
-        <Link href="/kurv" className="ls-btn-ghost" style={{ color: 'var(--ink)' }}>Tilbage til kurven</Link>
+        <Link href="/kurv" className="ls-btn-ghost">Tilbage til kurven</Link>
       </form>
     </div>
   )

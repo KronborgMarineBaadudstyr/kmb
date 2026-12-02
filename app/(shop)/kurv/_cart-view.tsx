@@ -73,7 +73,7 @@ export function CartView() {
                   style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)', textDecoration: 'none' }}>
                   {item.name}
                 </Link>
-                <div style={{ fontSize: 13, color: 'var(--ink-3)', marginTop: 2 }}>
+                <div style={{ fontSize: 'var(--fs-small)', color: 'var(--ink-3)', marginTop: 2 }}>
                   {fmtPrice(item.price)} stk.
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10 }}>
@@ -83,7 +83,7 @@ export function CartView() {
                     <button onClick={() => setQty(item.id, item.qty + 1)}>+</button>
                   </div>
                   <button onClick={() => remove(item.id)}
-                    style={{ fontSize: 12, color: 'var(--ink-3)', border: 'none', background: 'none', cursor: 'pointer' }}>
+                    style={{ fontSize: 'var(--fs-small)', color: 'var(--ink-3)', border: 'none', background: 'none', cursor: 'pointer' }}>
                     Fjern
                   </button>
                 </div>
@@ -107,16 +107,16 @@ export function CartView() {
           {/* Free shipping progress */}
           {shipping > 0 && (
             <div style={{ marginBottom: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--ink-2)', marginBottom: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-small)', color: 'var(--ink-2)', marginBottom: 6 }}>
                 <span>Fri fragt fra {fmtPrice(SHIPPING_THRESHOLD)}</span>
                 <span>{fmtPrice(SHIPPING_THRESHOLD - total)} mangler</span>
               </div>
-              <div style={{ height: 6, borderRadius: 3, background: 'var(--line)', overflow: 'hidden' }}>
+              <div style={{ height: 6, borderRadius: 0, background: 'var(--line)', overflow: 'hidden' }}>
                 <div style={{
                   height: '100%',
                   background: 'var(--stock)',
                   width: `${Math.min(100, (total / SHIPPING_THRESHOLD) * 100)}%`,
-                  borderRadius: 3,
+                  borderRadius: 0,
                   transition: 'width .3s',
                 }} />
               </div>
@@ -141,7 +141,7 @@ export function CartView() {
           </Link>
 
           <div style={{ marginTop: 12, textAlign: 'center' }}>
-            <Link href="/" style={{ fontSize: 12, color: 'var(--ink-3)' }}>← Fortsæt med at handle</Link>
+            <Link href="/" style={{ fontSize: 'var(--fs-small)', color: 'var(--ink-3)' }}>← Fortsæt med at handle</Link>
           </div>
         </div>
       </div>

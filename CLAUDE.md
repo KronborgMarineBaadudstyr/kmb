@@ -237,6 +237,14 @@ NEXT_PUBLIC_SITE_URL= # Valgfri. Links i mails peger ellers på det domæne brug
 - **Produktsiden viser brand, ikke leverandør** (leverandører er intern viden). "Producentens varenr." = `manufacturer_sku`, ellers `original_number` hvis kilden er producenten — aldrig leverandørens varenr.
 - **Shop-hastighed:** produktsiden henter produkt, varianter og admin-tjek samtidig (`cache()` deler opslaget med metadata) og streamer "Flere i …" ind bagefter; `loading.tsx` på produkt- og kategorisider. Kategorier slås op via `getCategoryCounts()` (`lib/shop/categories.ts`, RPC fra migration 063 med fallback) — hent aldrig alle produkters kategorier til appen (Supabase giver kun 1000 rækker pr. kald). Kategorisiden kalder `/api/products`-handleren direkte i stedet for over HTTP
 
+## Designguide (shoppen)
+Shoppen (`app/(shop)`) følger grafikerens designguide v5 — **læs `docs/designguide.md` før du ændrer eller bygger noget i shoppen.** Levende udgave med de rigtige komponenter på `/designguide` (kun admins, `app/(shop)/designguide/_guide.tsx`). Kort:
+- **Farver:** kun `--kmb-white` #FFFFFF, `--kmb-offwhite` #FEFEFE, `--kmb-navy` #1A2543, `--kmb-mist` #E7EBF1 (+ afledte `--ink-2/3`, `--line`). Statusfarver (`--stock`/`--warn`/`--danger`) kun til status. Ingen orange/accentfarver
+- **Skrift:** H1–H2 Playfair Display, alt andet Source Sans. Størrelser via tokens `--fs-h1`…`--fs-h6`, `--fs-body` (16), `--fs-small` (14 = mindste tekst) — tablet/mobil skifter automatisk. Vægte 400/600/700
+- **Knapper:** én type — hvid, navy tekst, 1 px navy kant, 0 px hjørner, padding 15/26, versaler; hover navy med hvid tekst. Klassen `ls-btn` (de gamle knapklasser deler reglerne); `ls-on-dark` vender farverne på navy
+- **0 px hjørner og ingen skygger** på kort/felter; sektioner som fuldbredde-bånd (`ls-section--mist` / `ls-section--navy`)
+- Alle værdier er tokens øverst i `app/(shop)/shop.css` — skriv aldrig hex, px-skriftstørrelser eller border-radius direkte. Admin (`/admin`) er ikke omfattet
+
 ## Kundekonto & levetid
 - Login uden adgangskode: `/konto` → `POST /api/shop/auth/request` (e-mail eller telefon) → mail med `/konto/login?token=` → knap → server action `verifyLogin` → cookie `ls_session`
 - Linket kræver et klik på siden (mail-scannere må ikke bruge engangstokenet). Tokens 30 min, maks 5 pr. time pr. kunde

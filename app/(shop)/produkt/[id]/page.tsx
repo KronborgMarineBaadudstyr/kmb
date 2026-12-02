@@ -227,8 +227,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
               <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 16px', margin: 0 }}>
                 {specs.map(([k, v]) => (
                   <Fragment key={k}>
-                    <dt style={{ fontWeight: 600, color: 'var(--ink)', fontSize: 13, whiteSpace: 'nowrap' }}>{k}</dt>
-                    <dd style={{ margin: 0, fontSize: 13, color: 'var(--ink-2)' }}>{v}</dd>
+                    <dt style={{ fontWeight: 600, color: 'var(--ink)', fontSize: 'var(--fs-small)', whiteSpace: 'nowrap' }}>{k}</dt>
+                    <dd style={{ margin: 0, fontSize: 'var(--fs-small)', color: 'var(--ink-2)' }}>{v}</dd>
                   </Fragment>
                 ))}
               </dl>
