@@ -6,7 +6,7 @@ import { Writable } from 'stream'
 import { syncImagesToProduct } from './image-sync'
 import { enrichMatchedProduct } from './product-enrichment'
 import { batchEanLookup, type EanMatch } from './ean-lookup'
-import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext } from '@/lib/import-run'
+import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, batchClock } from '@/lib/import-run'
 
 // Palby FTP fil-stier
 const FILES = {
@@ -328,9 +328,11 @@ export async function importPalby(
     let updated   = resume?.updated   ?? 0, skipped = resume?.skipped ?? 0, errors  = resume?.errors ?? 0
     const errorLog: string[] = [...(resume?.error_log ?? [])]
 
+    const clock = batchClock(deadline)
     for (let i = 0; i < products.length; i += BATCH) {
       // Tiden er ved at løbe ud — gem hvor vi er nået til, så næste del fortsætter herfra
-      if (deadline && i > 0 && Date.now() > deadline) {
+      const timeUp = clock.timeUp()
+      if (deadline && i > 0 && timeUp) {
         onProgress({
           stage: 'partial', total, processed, matched, staged, updated, skipped, errors,
           message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} behandlet — fortsætter i næste del...`,

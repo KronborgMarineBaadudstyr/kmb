@@ -12,6 +12,12 @@ const ROUTES: Record<string, { supplier: string; kind: 'products' | 'stock' }> =
   '/api/cron/sync-kaphorn-stock':  { supplier: 'Kap-Horn',        kind: 'stock' },
 }
 
+// Cron-ruterne for en leverandør (til "Start automatisk kørsel nu" på Leverandører)
+export function cronPathsFor(supplier: string): { path: string; kind: 'products' | 'stock' }[] {
+  return Object.entries(ROUTES).filter(([, r]) => r.supplier === supplier).map(([path, r]) => ({ path, kind: r.kind }))
+}
+export const isCronPath = (path: string) => path in ROUTES
+
 export type ScheduleLine = { kind: 'products' | 'stock'; text: string }
 
 // "0 23 * * *" → "dagligt kl. 00.00" (dansk tid). Andre mønstre vises som de står.

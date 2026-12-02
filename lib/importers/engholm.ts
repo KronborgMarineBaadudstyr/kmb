@@ -4,7 +4,7 @@ import { flagRecentlyImportedForReview } from '@/lib/review-checker'
 import { syncImagesToProduct } from './image-sync'
 import { enrichMatchedProduct } from './product-enrichment'
 import { batchEanLookup, type EanMatch } from './ean-lookup'
-import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, sameProductCheapest } from '@/lib/import-run'
+import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, sameProductCheapest, batchClock } from '@/lib/import-run'
 
 const SUPPLIER_ID = '37d879e5-c0f7-48ae-b514-168264c80f9f'
 const API_URL     = 'https://www.engholm.dk/api/products'
@@ -190,15 +190,17 @@ export async function importEngholm(
   )
 
   // ── 4. Importer i batches ──
-  const BATCH = 100
+  const BATCH = 50   // mange parallelle databasekald pr. vare — mindre batches holder hver del under Vercels 5 min
   const importStart = resume ? new Date(resume.started_at) : new Date()
   let processed = resume?.processed ?? 0, matched = resume?.matched ?? 0, staged = resume?.staged ?? 0
   let updated   = resume?.updated   ?? 0, errors  = resume?.errors  ?? 0
   const errorLog: string[] = [...(resume?.error_log ?? [])]
 
+  const clock = batchClock(deadline)
   for (let i = 0; i < products.length; i += BATCH) {
     // Tiden er ved at løbe ud — gem hvor vi er nået til, så næste del fortsætter herfra
-    if (deadline && i > 0 && Date.now() > deadline) {
+    const timeUp = clock.timeUp()
+    if (deadline && i > 0 && timeUp) {
       onProgress({
         stage: 'partial', total, processed, matched, staged, updated, errors,
         message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} behandlet — fortsætter i næste del...`,
