@@ -1160,7 +1160,10 @@ export default function MatchingPage() {
       {/* ── Header (scroller væk med siden, så listen får hele skærmen) ── */}
       <div className="bg-white px-6 pt-4">
         <ImportFlow className="mb-4" />
-        <h2 className="text-xl font-bold text-gray-900 mb-0.5">Saml ens varer</h2>
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="text-xl font-bold text-gray-900 mb-0.5">Saml ens varer</h2>
+          <a href="/admin/matching/oprettede" className="text-xs text-gray-500 hover:text-red-700 hover:underline whitespace-nowrap">Slet oprettede produkter…</a>
+        </div>
         <p className="text-sm text-gray-500 mb-2">Trin 3: Systemet har fundet varer, der ser ud til at være den samme vare hos flere leverandører. Sig ja, hvis de hører sammen — så bliver de til ét produkt i kataloget med flere leverandører.</p>
         <details className="group text-sm bg-blue-50 border border-blue-100 rounded-lg px-4 py-2 mb-4 leading-relaxed">
           <summary className="cursor-pointer font-medium text-blue-800 list-none flex items-center gap-1.5 select-none">
