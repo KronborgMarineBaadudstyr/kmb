@@ -321,8 +321,23 @@ function CategoryCard({
           {/* Image + Description row */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <div className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Kategori-billede (URL)</div>
+              <div className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Kategori-billede (foto/grafik til fliserne i shoppen)</div>
+              <label className="inline-flex items-center gap-2 mb-2 text-xs text-blue-700 cursor-pointer hover:underline">
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/svg+xml" className="hidden"
+                  onChange={async e => {
+                    const f = e.target.files?.[0]; if (!f) return
+                    setSaving(true)
+                    const fd = new FormData(); fd.append('file', f)
+                    const r = await fetch(`/api/categories/${cat.id}/image`, { method: 'POST', body: fd })
+                    const j = await r.json().catch(() => ({}))
+                    setSaving(false)
+                    if (!r.ok) { alert(j.error ?? 'Upload fejlede'); return }
+                    onUpdate(cat.id, { image_url: j.image_url })
+                  }} />
+                ⬆ Upload billede (kvadratisk, mindst 600 × 600 px)
+              </label>
               <input
+                key={cat.image_url ?? ''}
                 type="url"
                 defaultValue={cat.image_url ?? ''}
                 placeholder="https://…"

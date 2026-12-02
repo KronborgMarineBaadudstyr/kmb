@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { useCart, fmtPrice } from '../_cart'
 import { SHIPPING_METHODS, shippingCost, type ShippingMethod } from '@/lib/shop/shipping'
+import { useCartDeals, DealRows } from '../_cart-pricing'
 import { PAYMENT_METHODS, type PaymentMethod } from '@/lib/shop/payment-methods'
 import type { ContactDefaults } from '@/lib/shop/customers'
 
@@ -25,8 +26,9 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
   const [busy,      setBusy]      = useState(false)
   const [error,     setError]     = useState('')
 
-  const shipping   = shippingCost(total, method)
-  const orderTotal = total + shipping
+  const { applied, net } = useCartDeals(items, total)
+  const shipping   = shippingCost(net, method)
+  const orderTotal = net + shipping
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(f => ({ ...f, [k]: e.target.value }))
 
@@ -145,7 +147,7 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
                     <small>{locked ? 'Ikke muligt ved betaling ved afhentning' : SHIPPING_METHODS[m].description}</small>
                   </span>
                   <span className="ls-ship-option-price">
-                    {shippingCost(total, m) === 0 ? 'Gratis' : fmtPrice(shippingCost(total, m))}
+                    {shippingCost(net, m) === 0 ? 'Gratis' : fmtPrice(shippingCost(net, m))}
                   </span>
                 </label>
               )
@@ -207,6 +209,7 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
           </ul>
 
           <div className="ls-cart-summary-row"><span>Subtotal</span><span>{fmtPrice(total)}</span></div>
+          <DealRows applied={applied} fmt={fmtPrice} />
           <div className="ls-cart-summary-row">
             <span>Fragt</span>
             <span>{shipping === 0 ? <span style={{ color: 'var(--stock)' }}>Gratis</span> : fmtPrice(shipping)}</span>

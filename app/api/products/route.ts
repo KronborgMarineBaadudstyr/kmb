@@ -202,7 +202,7 @@ export async function GET(request: Request) {
       variant_count:     vs.length,
       display_price:     split ? split.reference : ((p.sales_price as number | null) ?? null),
       outlet_count:      split ? split.outlet.length : 0,
-      offer:             offer ? { price: offer.price, before: offer.before, end_date: offer.end_date } : null,
+      offer:             offer ? { price: offer.price, before: offer.before, end_date: offer.end_date, clearance: offer.clearance } : null,
       product_images:    undefined,
     }
   })

@@ -1747,3 +1747,35 @@
   display: inline-block; align-self: flex-start; padding: 3px 10px; margin-bottom: 4px;
   background: var(--navy); color: #fff; font-size: var(--fs-small); letter-spacing: .06em; text-transform: uppercase;
 }
+.ls-cart-deal { color: var(--navy); font-weight: 600; }
+/* ── SÆT OG MÆNGDERABAT (lib/shop/deals.ts) ── */
+.ls-deals { display: flex; flex-direction: column; gap: 12px; }
+.ls-deal { background: var(--paper); border-left: 4px solid var(--navy); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.ls-deal p { margin: 0; font-size: var(--fs-body); color: var(--ink-2); }
+.ls-root .ls-deal-title { margin: 0; font-size: var(--fs-h5); }
+.ls-deal-members { list-style: none; margin: 0; padding: 0; font-size: var(--fs-small); }
+.ls-deal-members li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.ls-deal-members a { color: var(--navy); }
+.ls-deal-member-price { white-space: nowrap; color: var(--ink-2); }
+.ls-deal-total { display: flex; flex-direction: column; font-size: var(--fs-small); color: var(--ink-2); }
+.ls-deal-total strong { font-size: var(--fs-h5); color: var(--navy); }
+.ls-deal .ls-btn { align-self: flex-start; margin-top: 4px; }
+.ls-deal-note { font-size: var(--fs-small) !important; color: var(--ink-3) !important; }
+/* ── KATEGORIFLISE MED FOTO (som kronborgmarinebaadudstyr.dk, men kantet) ── */
+.ls-cattile-photo {
+  position: relative; display: block; aspect-ratio: 1 / 1.05; overflow: hidden;
+  background: var(--paper); box-shadow: var(--sh-card); text-decoration: none; color: var(--ink);
+}
+.ls-cattile-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
+.ls-cattile-photo:hover img { transform: scale(1.04); }
+.ls-cattile-photo-label {
+  position: absolute; left: 10px; right: 10px; bottom: 10px;
+  background: rgba(255,255,255,.88); padding: 8px 10px 9px; text-align: center;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.ls-cattile-photo-name {
+  font-family: var(--serif); font-weight: 700; font-size: var(--fs-small); letter-spacing: 1px; text-transform: uppercase; line-height: 1.3;
+}
+.ls-cattile-photo-count { font-size: var(--fs-small); color: var(--ink-3); }
+.ls-cattile-photo:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ls-cattile-photo img { transition: none; } }

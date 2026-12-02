@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useCart, fmtPrice, CartItem } from '../_cart'
 import { SaveCart } from './_save-cart'
+import { useCartDeals, DealRows } from '../_cart-pricing'
 import { FREE_SHIPPING_THRESHOLD as SHIPPING_THRESHOLD, shippingCost } from '@/lib/shop/shipping'
 
 
@@ -37,8 +38,9 @@ export function CartView() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  const shipping   = shippingCost(total, 'delivery')
-  const orderTotal = total + shipping
+  const { applied, net } = useCartDeals(items, total)
+  const shipping   = shippingCost(net, 'delivery')
+  const orderTotal = net + shipping
 
   if (count === 0) {
     return (
@@ -109,13 +111,13 @@ export function CartView() {
             <div style={{ marginBottom: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-small)', color: 'var(--ink-2)', marginBottom: 6 }}>
                 <span>Fri fragt fra {fmtPrice(SHIPPING_THRESHOLD)}</span>
-                <span>{fmtPrice(SHIPPING_THRESHOLD - total)} mangler</span>
+                <span>{fmtPrice(SHIPPING_THRESHOLD - net)} mangler</span>
               </div>
               <div style={{ height: 6, borderRadius: 0, background: 'var(--line)', overflow: 'hidden' }}>
                 <div style={{
                   height: '100%',
                   background: 'var(--stock)',
-                  width: `${Math.min(100, (total / SHIPPING_THRESHOLD) * 100)}%`,
+                  width: `${Math.min(100, (net / SHIPPING_THRESHOLD) * 100)}%`,
                   borderRadius: 0,
                   transition: 'width .3s',
                 }} />
@@ -127,6 +129,7 @@ export function CartView() {
             <span>Subtotal</span>
             <span>{fmtPrice(total)}</span>
           </div>
+          <DealRows applied={applied} fmt={fmtPrice} />
           <div className="ls-cart-summary-row">
             <span>Fragt</span>
             <span>{shipping === 0 ? <span style={{ color: 'var(--stock)' }}>Gratis</span> : fmtPrice(shipping)}</span>

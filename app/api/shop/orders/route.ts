@@ -7,7 +7,7 @@ import { getShopUser } from '@/lib/shop/auth'
 import { payAtPickupEligible } from '@/lib/shop/customers'
 import { sendOrderConfirmation } from '@/lib/shop/order-email'
 import { getCurrentAdmin } from '@/lib/admin-auth'
-import { getOffers, offerKey, type OfferEntity } from '@/lib/shop/offers'
+import { priceCart } from '@/lib/shop/cart-pricing'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,9 +19,9 @@ type Line = {
   sku: string; name: string; image: string | null
   qty: number; price: number; line_total: number
   offer?: { before: number; campaign: string; normal: number }   // solgt til tilbudspris (lib/shop/offers.ts)
+  deal?: { id: string; name: string; kind: 'qty' | 'kit'; unit_before: number }   // sæt-/mængderabat (lib/shop/deals.ts)
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const str  = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 // POST /api/shop/orders
@@ -72,77 +72,19 @@ export async function POST(request: Request) {
   if (items.length === 0 || items.length > 100)
     return NextResponse.json({ error: 'Kurven er tom' }, { status: 400 })
 
-  const parsed = items.map(i => {
-    const [productId, variantId = null] = i.id.split('__')
-    return { ...i, productId, variantId }
-  })
-  if (parsed.some(p => !UUID.test(p.productId) || (p.variantId !== null && !UUID.test(p.variantId))))
-    return NextResponse.json({ error: 'Ugyldig vare i kurven' }, { status: 400 })
-
-  const supabase   = createServiceClient()
-  const productIds = [...new Set(parsed.map(p => p.productId))]
-  const variantIds = [...new Set(parsed.map(p => p.variantId).filter((v): v is string => !!v))]
-
-  const [{ data: products, error: pErr }, { data: variants, error: vErr }] = await Promise.all([
-    supabase.from('products')
-      .select('id, name, internal_sku, sales_price, status, product_images ( url, is_primary, position )')
-      .in('id', productIds),
-    variantIds.length
-      ? supabase.from('product_variants')
-          .select('id, product_id, internal_variant_sku, sales_price, status, attributes')
-          .in('id', variantIds)
-      : Promise.resolve({ data: [] as never[], error: null }),
-  ])
-  // Ved databasefejl må varer ikke meldes "utilgængelige" — så fjerner klienten dem fra kurven
-  if (pErr || vErr || !products) {
-    return NextResponse.json({ error: 'Butikken kan ikke tage imod ordrer lige nu. Prøv igen om lidt.' }, { status: 503 })
+  // Priser beregnes på serveren: normalpris → tilbud → sæt/mængderabat (lib/shop/cart-pricing.ts)
+  const supabase = createServiceClient()
+  const pricing = await priceCart(items)
+  if (!pricing.ok) {
+    return pricing.error === 'db'
+      ? NextResponse.json({ error: 'Butikken kan ikke tage imod ordrer lige nu. Prøv igen om lidt.' }, { status: 503 })
+      : NextResponse.json({ error: pricing.error }, { status: 400 })
   }
-
-  type P = { id: string; name: string; internal_sku: string; sales_price: number | null; status: string
-             product_images: { url: string; is_primary: boolean; position: number }[] | null }
-  type V = { id: string; product_id: string; internal_variant_sku: string; sales_price: number | null
-             status: string; attributes: { name: string; value: string }[] | null }
-  const pMap = new Map((products as P[] ?? []).map(p => [p.id, p]))
-  const vMap = new Map((variants as V[] ?? []).map(v => [v.id, v]))
-
-  const lines: Line[] = []
-  const unavailable: string[] = []
-  const changed: { id: string; price: number }[] = []
-
-  // Gældende tilbud (samme regler og beregning som i shoppen) — prisen genberegnes her, aldrig fra klienten
-  const normalOf = (it: typeof parsed[number]) => {
-    const p = pMap.get(it.productId), v = it.variantId ? vMap.get(it.variantId) : null
-    return it.variantId ? (v?.sales_price ?? p?.sales_price ?? null) : (p?.sales_price ?? null)
-  }
-  const entities: OfferEntity[] = parsed.map(it => ({
-    productId: it.productId, variantId: it.variantId, normal: normalOf(it),
-    ownPrice: it.variantId ? vMap.get(it.variantId)?.sales_price != null : undefined,
-  }))
-  const offers = await getOffers(entities)
-
-  for (const [n, it] of parsed.entries()) {
-    const p = pMap.get(it.productId)
-    const v = it.variantId ? vMap.get(it.variantId) : null
-    const sellable = p && !['archived', 'rejected'].includes(p.status)
-      && (!it.variantId || (v && v.product_id === p.id && v.status === 'active'))
-    const normal = normalOf(it)
-    const offer  = offers.get(offerKey(entities[n])) ?? null
-    const price  = offer?.price ?? normal
-    if (!p || !sellable || price == null || price <= 0) { unavailable.push(it.id); continue }
-
-    if (Math.abs(price - it.price) > 0.005) changed.push({ id: it.id, price })
-
-    const imgs  = p.product_images ?? []
-    const image = (imgs.find(i => i.is_primary) ?? [...imgs].sort((a, b) => a.position - b.position)[0])?.url ?? null
-    const attrs = (v?.attributes ?? []).map(a => a.value).filter(Boolean).join(', ')
-    lines.push({
-      cart_id: it.id, product_id: p.id, variant_id: v?.id ?? null,
-      sku: v?.internal_variant_sku ?? p.internal_sku,
-      name: attrs ? `${p.name} — ${attrs}` : p.name,
-      image, qty: it.qty, price, line_total: Math.round(price * it.qty * 100) / 100,
-      ...(offer && normal != null ? { offer: { before: offer.before, campaign: offer.campaign, normal } } : {}),
-    })
-  }
+  const unavailable = pricing.unavailable
+  // Kurven gemmer stykprisen før sæt-/mængderabat — den sammenlignes; rabatten lægges på her
+  const changed = items.filter(i => pricing.base[i.id] != null && Math.abs(pricing.base[i.id] - i.price) > 0.005)
+    .map(i => ({ id: i.id, price: pricing.base[i.id] }))
+  const lines: Line[] = pricing.lines.map(l => { const { item_id, ...rest } = l; void item_id; return rest })
 
   if (unavailable.length || changed.length) {
     return NextResponse.json({
