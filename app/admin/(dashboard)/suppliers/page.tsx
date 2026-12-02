@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { ImportFlow } from '../_import-flow'
-import { scheduleFor } from '@/lib/cron-schedule'
+import { scheduleFor, cronPathsFor } from '@/lib/cron-schedule'
 
 type ImportSummary = {
   stage:     'done' | 'error' | 'partial'   // partial = opdelt kørsel, der ikke er nået hele vejen endnu
@@ -263,12 +263,30 @@ export default function SuppliersPage() {
     setSavingPrio(false)
   }
 
+  // Automatiske kørsler: er CRON_SECRET sat? + "Kør automatisk nu" (samme vej som Vercels natlige kald)
+  const [cron, setCron] = useState<{ secret: boolean; env: string } | null>(null)
+  const [cronMsg, setCronMsg] = useState<Record<string, string>>({})
   useEffect(() => {
     fetch('/api/suppliers')
       .then(r => r.json())
       .then(j => setSuppliers(j.data ?? []))
       .finally(() => setLoading(false))
+    fetch('/api/admin/cron').then(r => r.ok ? r.json() : null).then(j => j && setCron(j)).catch(() => {})
   }, [])
+
+  async function runCron(supplierName: string) {
+    const paths = cronPathsFor(supplierName).filter(p => p.kind === 'products')
+    if (!paths.length) return
+    setCronMsg(m => ({ ...m, [supplierName]: 'Starter…' }))
+    const r = await fetch('/api/admin/cron', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: paths[0].path }) })
+    const j = await r.json().catch(() => ({}))
+    setCronMsg(m => ({ ...m, [supplierName]:
+      j.status === 202 ? 'Startet på serveren — kører i dele uden browseren. Opdatér siden om lidt for at se fremdriften.'
+      : j.ok ? 'Kørt færdig.'
+      : j.status === 401 ? 'Afvist (401): CRON_SECRET passer ikke — det er derfor, de automatiske kørsler ikke starter.'
+      : `Fejl: ${j.error ?? j.status ?? r.status}` }))
+    reloadSuppliers()
+  }
 
   function reloadSuppliers() {
     fetch('/api/suppliers').then(r => r.json()).then(j => setSuppliers(j.data ?? []))
@@ -417,6 +435,17 @@ export default function SuppliersPage() {
       <h2 className="text-2xl font-bold text-gray-900 mb-1">Leverandører</h2>
       <p className="text-gray-500 mb-8">Trin 1: Hent varer, priser og lager ind fra leverandørerne. Importen kører automatisk hver nat — her kan du også starte den manuelt og sætte leverandørprioritet.</p>
 
+      {cron && !cron.secret && (
+        <div className="mb-6 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800 space-y-1">
+          <p className="font-semibold">De automatiske kørsler kan ikke starte: CRON_SECRET er ikke sat på serveren ({cron.env}).</p>
+          <p>Vercel kalder importen hver nat med en hemmelig nøgle. Uden <code>CRON_SECRET</code> afviser serveren kaldet, og intet bliver importeret automatisk.</p>
+          <p>Sådan: Vercel → projektet → Settings → Environment Variables → tilføj <code>CRON_SECRET</code> (en lang tilfældig tekst, fx 40 tegn) for <strong>Production</strong> → gem → <strong>Redeploy</strong> den seneste deployment. Vercel sender så selv nøglen med sine natlige kald.</p>
+        </div>
+      )}
+      {cron?.secret && (
+        <p className="mb-4 text-xs text-gray-500">Automatiske kørsler er sat op (CRON_SECRET findes, {cron.env}). Brug &quot;Kør automatisk nu&quot; for at teste — den kører på serveren i dele, også når du lukker siden.</p>
+      )}
+
       {/* Leverandørliste */}
       {loading ? (
         <div className="text-gray-400">Henter leverandører...</div>
@@ -475,7 +504,13 @@ export default function SuppliersPage() {
                         {(() => {
                           const lines = scheduleFor(s.name)
                           if (lines.length === 0) return <span className="text-gray-500">{IMPORT_CONFIG[s.name]?.needsFile ? 'Nej — manuel filupload' : 'Nej — kun manuel import'}</span>
-                          return lines.map((l, i) => <span key={i}>{i > 0 && ' · '}{KIND_LABEL[l.kind]} {l.text}</span>)
+                          return <>
+                            {lines.map((l, i) => <span key={i}>{i > 0 && ' · '}{KIND_LABEL[l.kind]} {l.text}</span>)}
+                            {cron?.secret && cronPathsFor(s.name).some(p => p.kind === 'products') && (
+                              <button onClick={() => runCron(s.name)} className="ml-3 text-xs text-blue-600 hover:underline">Kør automatisk nu</button>
+                            )}
+                            {cronMsg[s.name] && <span className="block text-xs text-gray-600 mt-0.5 ml-28">{cronMsg[s.name]}</span>}
+                          </>
                         })()}
                       </div>
                       <div>
