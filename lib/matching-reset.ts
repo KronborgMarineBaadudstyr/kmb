@@ -22,8 +22,8 @@ export type MatchCreatedProduct = {
   match_method:  string
   variants:      number
   staging_items: number
-  sales_lines:   number
-  orders:        number
+  sales_lines:   number | null   // null = kunne ikke tælles (migration 074 mangler)
+  orders:        number | null
 }
 
 const BATCH = 100
@@ -67,6 +67,14 @@ async function countBy(table: string, column: string, ids: string[], extra = '')
   return out
 }
 
+// Salg pr. produkt i ét kald (RPC fra migration 074 — gennemløber ordrerne én gang). null hvis funktionen mangler.
+async function salesCounts(ids: string[]): Promise<Map<string, { lines: number; orders: number }> | null> {
+  const { data, error } = await createServiceClient().rpc('product_sales_counts', { p_ids: ids })
+  if (error) { console.error('product_sales_counts:', error.message); return null }
+  return new Map((data as { product_id: string; line_count: number; order_count: number }[])
+    .map(r => [r.product_id, { lines: r.line_count, orders: r.order_count }]))
+}
+
 export async function listMatchCreatedProducts(): Promise<MatchCreatedProduct[]> {
   const supabase = createServiceClient()
   const groups = await matchGroups()
@@ -86,7 +94,7 @@ export async function listMatchCreatedProducts(): Promise<MatchCreatedProduct[]>
   const [variants, staging, sales] = await Promise.all([
     countBy('product_variants', 'product_id', ids),
     countBy('supplier_product_staging', 'matched_product_id', ids),
-    countBy('sales_lines', 'product_id', ids, 'order_id'),
+    salesCounts(ids),
   ])
 
   return products.map(p => {
@@ -97,8 +105,8 @@ export async function listMatchCreatedProducts(): Promise<MatchCreatedProduct[]>
       create_as: g.create_as, match_method: g.match_method,
       variants: variants.get(p.id)?.n ?? 0,
       staging_items: staging.get(p.id)?.n ?? 0,
-      sales_lines: sales.get(p.id)?.n ?? 0,
-      orders: sales.get(p.id)?.distinct.size ?? 0,
+      sales_lines: sales ? sales.get(p.id)?.lines ?? 0 : null,
+      orders: sales ? sales.get(p.id)?.orders ?? 0 : null,
     }
   }).sort((a, b) => b.created_at.localeCompare(a.created_at))
 }

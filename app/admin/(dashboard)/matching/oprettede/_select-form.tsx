@@ -26,7 +26,8 @@ export function SelectForm({ products, action }: { products: MatchCreatedProduct
     filter === 'all' || (filter === 'variants' ? p.create_as === 'variants' : p.create_as !== 'variants')), [products, filter])
   const toggle = (id: string) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const setAll = (on: boolean) => setSelected(s => { const n = new Set(s); for (const p of shown) if (on) n.add(p.id); else n.delete(p.id); return n })
-  const sold = products.filter(p => selected.has(p.id) && p.sales_lines > 0)
+  const sold = products.filter(p => selected.has(p.id) && (p.sales_lines ?? 0) > 0)
+  const salesUnknown = products.some(p => p.sales_lines === null)
   const stocked = products.filter(p => selected.has(p.id) && p.own_stock > 0)
 
   return (
@@ -46,9 +47,14 @@ export function SelectForm({ products, action }: { products: MatchCreatedProduct
         <span className="text-gray-500 ml-auto">{selected.size} af {products.length} valgt</span>
       </div>
 
+      {salesUnknown && (
+        <div className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-4 py-2">
+          Salget kunne ikke tælles — kør migration <code>074_product_sales_counts.sql</code> i Supabase, så kan du se hvilke produkter der er solgt, før du sletter.
+        </div>
+      )}
       {(sold.length > 0 || stocked.length > 0) && (
         <div className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-4 py-2 space-y-1">
-          {sold.length > 0 && <p><strong>{sold.length}</strong> af de valgte er solgt ({sold.reduce((s, p) => s + p.orders, 0)} ordrer/bonner). Salget forsvinder fra salgsanalysen, indtil varerne er oprettet igen og kassesalget er koblet på ny (Importér gamle ordrer → Opdatér koblinger). Webshop-ordrer beholder navn og pris på linjen, men linket til produktet virker ikke længere.</p>}
+          {sold.length > 0 && <p><strong>{sold.length}</strong> af de valgte er solgt ({sold.reduce((s, p) => s + (p.orders ?? 0), 0)} ordrer/bonner). Salget forsvinder fra salgsanalysen, indtil varerne er oprettet igen og kassesalget er koblet på ny (Importér gamle ordrer → Opdatér koblinger). Webshop-ordrer beholder navn og pris på linjen, men linket til produktet virker ikke længere.</p>}
           {stocked.length > 0 && <p><strong>{stocked.length}</strong> af de valgte har eget lager ({stocked.reduce((s, p) => s + p.own_stock, 0)} stk.). Lagertallet slettes med produktet — skriv det ned, hvis det skal tastes ind igen.</p>}
         </div>
       )}
@@ -80,7 +86,7 @@ export function SelectForm({ products, action }: { products: MatchCreatedProduct
                 <td className="px-3 py-1.5 text-right tabular-nums">{p.variants || '–'}</td>
                 <td className="px-3 py-1.5 text-right tabular-nums">{p.staging_items}</td>
                 <td className={`px-3 py-1.5 text-right tabular-nums ${p.sales_lines ? 'text-amber-700 font-medium' : 'text-gray-400'}`}>
-                  {p.sales_lines ? `${p.orders} ordrer` : '–'}
+                  {p.sales_lines === null ? '?' : p.sales_lines ? `${p.orders} ordrer` : '–'}
                 </td>
                 <td className={`px-3 py-1.5 text-right tabular-nums ${p.own_stock ? 'text-amber-700 font-medium' : 'text-gray-400'}`}>{p.own_stock || '–'}</td>
                 <td className="px-3 py-1.5">{STATUS[p.status] ?? p.status}</td>
