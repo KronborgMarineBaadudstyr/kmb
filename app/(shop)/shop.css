@@ -1733,3 +1733,17 @@
 .ls-pricechart-table th, .ls-pricechart-table td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--line-2); }
 .ls-pricechart-table th { color: var(--ink-3); font-weight: 600; }
 .ls-pricechart-table td:last-child, .ls-pricechart-table th:last-child { text-align: right; }
+
+/* ── TILBUD (lib/shop/offers.ts) — førpris overstreget, tilbudsprisen fed. Ingen orange: navy som resten ── */
+.ls-price-before { color: var(--ink-3); font-weight: 400; text-decoration: line-through; }
+.ls-price-offer { color: var(--navy); font-weight: 700; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.ls-offer-box { display: flex; flex-direction: column; gap: 2px; }
+.ls-offer-box .ls-pdp-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.ls-offer-box .ls-price-before { font-size: var(--fs-h5); }
+.ls-offer-meta { font-size: var(--fs-small); color: var(--ink-2); }
+.ls-offer-meta strong { color: var(--navy); }
+.ls-offer-tag {
+  display: inline-block; align-self: flex-start; padding: 3px 10px; margin-bottom: 4px;
+  background: var(--navy); color: #fff; font-size: var(--fs-small); letter-spacing: .06em; text-transform: uppercase;
+}

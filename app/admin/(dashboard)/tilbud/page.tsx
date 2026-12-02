@@ -1,0 +1,147 @@
+import Link from 'next/link'
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { getCurrentAdmin } from '@/lib/admin-auth'
+import { createServiceClient } from '@/lib/supabase/server'
+import { campaignCompliance, type CampaignCompliance } from '@/lib/shop/offers'
+
+export const dynamic = 'force-dynamic'
+
+// Overblik: hvilke tilbud vises i shoppen, og hvorfor ikke? Reglerne står i lib/shop/offers.ts.
+const kr = (n: number | null) => n == null ? '–' : n.toLocaleString('da-DK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kr'
+const dato = (d: string | null) => d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' }) : '–'
+const rabat = (c: CampaignCompliance) => c.discount_type === 'percentage' ? `${c.discount_value ?? 0} %`
+  : c.discount_type === 'fixed_amount' ? `${kr(c.discount_value)} rabat` : c.discount_type === 'fixed_price' ? `fast pris ${kr(c.discount_value)}` : c.discount_type
+const STATE: Record<CampaignCompliance['state'], string> = {
+  aktiv: 'bg-green-100 text-green-800', kommende: 'bg-blue-100 text-blue-800', kladde: 'bg-gray-100 text-gray-600', afsluttet: 'bg-gray-100 text-gray-500',
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+
+// Datoer og status på en kampagne (Prissætning opretter dem som kladde)
+async function saveCampaign(formData: FormData) {
+  'use server'
+  if (!(await getCurrentAdmin())) throw new Error('Ikke logget ind')
+  const id = String(formData.get('id') ?? '')
+  const start = String(formData.get('start_date') ?? ''), end = String(formData.get('end_date') ?? '')
+  const status = String(formData.get('status') ?? '')
+  if (!['draft', 'active', 'ended'].includes(status)) throw new Error('Ugyldig status')
+  if ((start && !DATE.test(start)) || (end && !DATE.test(end))) throw new Error('Ugyldig dato')
+  let fejl = ''
+  if (status === 'active' && (!start || !end)) fejl = 'En aktiv kampagne skal have både start- og slutdato'
+  else if (start && end && end < start) fejl = 'Slutdatoen ligger før startdatoen'
+  if (fejl) redirect(`/admin/tilbud?fejl=${encodeURIComponent(fejl)}`)
+  const { error } = await createServiceClient().from('campaigns')
+    .update({ start_date: start || null, end_date: end || null, status, updated_at: new Date().toISOString() })
+    .eq('id', id)
+  if (error) redirect(`/admin/tilbud?fejl=${encodeURIComponent(error.message)}`)
+  revalidatePath('/admin/tilbud')
+  redirect('/admin/tilbud?gemt=1')
+}
+
+export default async function OffersPage({ searchParams }: { searchParams: Promise<{ fejl?: string; gemt?: string }> }) {
+  const sp = await searchParams
+  const campaigns = await campaignCompliance()
+
+  return (
+    <div className="p-8 max-w-6xl space-y-5">
+      <div>
+        <h2 className="text-2xl font-bold text-gray-900 mb-1">Tilbud i shoppen</h2>
+        <p className="text-sm text-gray-500 max-w-3xl">
+          Kampagner med rabat på enkelte varer (oprettes under <Link href="/admin/pricing" className="underline">Prissætning</Link>) vises
+          i shoppen med førpris, &quot;Spar&quot; og slutdato — men kun når reglerne for prismarkedsføring er opfyldt. Ellers vises varen til normalpris, og grunden står her.
+        </p>
+      </div>
+
+      <details className="text-sm bg-blue-50 border border-blue-100 rounded-lg px-4 py-2 leading-relaxed">
+        <summary className="cursor-pointer font-medium text-blue-800">Reglerne (Forbrugerombudsmandens retningslinjer for prismarkedsføring, 2022)</summary>
+        <ul className="text-blue-800 mt-2 space-y-1 list-disc pl-5">
+          <li><strong>Førpris</strong> = laveste pris i de 30 dage før tilbuddet starter — beregnes automatisk fra prishistorikken.</li>
+          <li><strong>Normalprisen</strong> skal have gjaldt i mindst 30 dage i træk lige før start. Et tidligere tilbud eller en prisændring starter tællingen forfra.</li>
+          <li><strong>Varighed:</strong> højst halvdelen af den periode, normalprisen har gjaldt (30 dage → maks 15 dages tilbud, 60 dage → maks 30). Shoppen viser altid &quot;Tilbud t.o.m. dato&quot;, så tilbud over 10 dage er tilladt inden for den grænse.</li>
+          <li><strong>Kampagnen skal have start- og slutdato</strong> og status Aktiv. Tilbudsprisen skal være lavere end førprisen.</li>
+          <li>Varer med varianter: brug procent- eller kronerabat (en fast pris ville give alle udgaver samme pris).</li>
+          <li>Efter tilbuddet kan varen først komme på tilbud igen, når normalprisen har gjaldt i 30 dage.</li>
+        </ul>
+      </details>
+
+      {sp.fejl && <div className="text-sm bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-2">{sp.fejl}</div>}
+      {sp.gemt && <div className="text-sm bg-green-50 border border-green-200 text-green-800 rounded-lg px-4 py-2">Kampagnen er gemt — se herunder, om varerne vises.</div>}
+
+      {campaigns.length === 0 && <p className="text-sm text-gray-500">Ingen kampagner med rabat på enkelte varer de seneste 30 dage.</p>}
+
+      {campaigns.map(c => {
+        const shown = c.rows.filter(r => r.ok_count > 0).length
+        return (
+          <section key={c.id} className="bg-white border border-gray-200 rounded-lg">
+            <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <h3 className="font-semibold text-gray-900">{c.name}</h3>
+              <span className={`text-xs px-2 py-0.5 rounded ${STATE[c.state]}`}>{c.state}</span>
+              <span className="text-sm text-gray-600">{rabat(c)}</span>
+              <span className="text-sm text-gray-600">{dato(c.start_date)} – {dato(c.end_date)}{c.days ? ` (${c.days} dage)` : ''}</span>
+              <span className="text-sm text-gray-500 ml-auto">{shown} af {c.rows.length} varer vises med tilbud</span>
+            </div>
+            <form action={saveCampaign} className="px-4 py-2 border-b border-gray-100 bg-gray-50 flex flex-wrap items-end gap-3 text-sm">
+              <input type="hidden" name="id" value={c.id} />
+              <label className="flex flex-col text-xs text-gray-500">Start
+                <input type="date" name="start_date" defaultValue={c.start_date ?? ''} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900" />
+              </label>
+              <label className="flex flex-col text-xs text-gray-500">Slut (vises som &quot;Tilbud t.o.m.&quot;)
+                <input type="date" name="end_date" defaultValue={c.end_date ?? ''} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900" />
+              </label>
+              <label className="flex flex-col text-xs text-gray-500">Status
+                <select name="status" defaultValue={c.status} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900">
+                  <option value="draft">Kladde (vises ikke)</option>
+                  <option value="active">Aktiv (vises i perioden)</option>
+                  <option value="ended">Afsluttet</option>
+                </select>
+              </label>
+              <button className="px-3 py-1.5 bg-gray-900 text-white rounded-md text-sm">Gem</button>
+            </form>
+            {c.rows.length > 0 && (
+              <table className="w-full text-sm">
+                <thead className="text-xs text-gray-500 text-left bg-gray-50">
+                  <tr>
+                    <th className="px-4 py-2">Vare</th>
+                    <th className="px-3 py-2 text-right">Normalpris</th>
+                    <th className="px-3 py-2 text-right">Førpris</th>
+                    <th className="px-3 py-2 text-right">Tilbudspris</th>
+                    <th className="px-3 py-2 text-right" title="Dage normalprisen har gjaldt før start / længste tilladte tilbud">Normalpris / maks</th>
+                    <th className="px-4 py-2">I shoppen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.rows.map(r => {
+                    const all = r.ok_count > 0 && r.ok_count === Math.max(1, r.variants)
+                    return (
+                      <tr key={r.product_id} className="border-t border-gray-100 align-top">
+                        <td className="px-4 py-2">
+                          <Link href={`/admin/products/${r.product_id}`} className="text-blue-700 hover:underline">{r.name}</Link>
+                          <span className="block text-xs text-gray-400">{r.sku}{r.variants ? ` · ${r.variants} udgaver` : ''}</span>
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{kr(r.normal)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{kr(r.before)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums font-medium">{kr(r.price)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums text-gray-600">{r.normal_days} / {r.max_days} dage</td>
+                        <td className="px-4 py-2">
+                          {all
+                            ? <span className="text-green-700">✓ Vises{c.state !== 'aktiv' ? ' i perioden' : ''}</span>
+                            : r.ok_count > 0
+                              ? <span className="text-amber-700">Vises for {r.ok_count} af {r.variants} udgaver</span>
+                              : <span className="text-red-700">Vises ikke</span>}
+                          {r.reasons.length > 0 && (
+                            <ul className="text-xs text-gray-600 mt-0.5 space-y-0.5">{r.reasons.map(x => <li key={x}>• {x}</li>)}</ul>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            )}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
