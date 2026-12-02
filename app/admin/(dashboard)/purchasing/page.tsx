@@ -140,19 +140,20 @@ function OrderingInfo({ g }: { g: PurchaseGroup }) {
         <form action={saveOrdering} className="mt-2 grid sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
           <input type="hidden" name="supplier" value={g.supplier_id ?? ''} />
           {([
-            ['portal_url',      'B2B-portal (link)',             o.portal_url,      'https://…'],
-            ['customer_number', 'Vores kundenr. hos dem',        o.customer_number, ''],
-            ['order_email',     'Bestillings-e-mail',            o.order_email,     g.contact_email ?? ''],
-            ['order_phone',     'Bestillings-telefon',           o.order_phone,     g.contact_phone ?? ''],
-            ['cutoff',          'Frist',                         o.cutoff,          'fx kl. 14 — afsendes samme dag'],
-            ['delivery',        'Leveringstid',                  o.delivery,        'fx 1-2 hverdage'],
-            ['min_order',       'Minimumsordre (kr ekskl. moms)', o.min_order?.toString(), ''],
-            ['free_freight',    'Fragtfri fra (kr ekskl. moms)', o.free_freight?.toString(), ''],
-          ] as const).map(([name, label, value, ph]) => (
+            ['portal_url',      'B2B-portal (link)',             o.portal_url,      'https://…',                     'Giver knappen “Åbn B2B-portal”. Skriv adressen, I logger ind på.'],
+            ['customer_number', 'Vores kundenr. hos dem',        o.customer_number, '',                              'Vises med kopiér-knap og kommer med i bestillingsmailen.'],
+            ['order_email',     'Bestillings-e-mail',            o.order_email,     g.contact_email ?? '',           'Hvis I bestiller på mail: linket åbner en færdig mail med varerne.'],
+            ['order_phone',     'Bestillings-telefon',           o.order_phone,     g.contact_phone ?? '',           'Vises som et klikbart nummer.'],
+            ['cutoff',          'Frist',                         o.cutoff,          'fx kl. 14 — afsendes samme dag', 'Vises i overblikket øverst, så I ved, hvornår der skal bestilles.'],
+            ['delivery',        'Leveringstid',                  o.delivery,        'fx 1-2 hverdage',               'Til jer selv — hvornår varerne typisk er her.'],
+            ['min_order',       'Minimumsordre (kr ekskl. moms)', o.min_order?.toString(), '',                       'Giver en bjælke, der viser, hvor meget der mangler, og “under min.” i overblikket.'],
+            ['free_freight',    'Fragtfri fra (kr ekskl. moms)', o.free_freight?.toString(), '',                     'Giver en bjælke, der viser, hvor meget der mangler til fragtfri levering.'],
+          ] as const).map(([name, label, value, ph, help]) => (
             <label key={name} className="flex flex-col gap-0.5 text-gray-500">
               {label}
               <input name={name} defaultValue={value ?? ''} placeholder={ph}
                 className="border border-gray-300 rounded px-2 py-1 text-sm text-gray-900" />
+              <span className="text-[11px] text-gray-400 font-normal">{help}</span>
             </label>
           ))}
           <label className="flex flex-col gap-0.5 text-gray-500 sm:col-span-2 lg:col-span-3">
@@ -316,6 +317,61 @@ export default async function PurchasingPage({
         ellers laveste indkøbspris). Bestil i leverandørens portal, og tryk &quot;Markér valgte som bestilt&quot; —
         varerne flyttes til &quot;Bestilt&quot; og bestilles ikke igen.
       </p>
+
+      <details className="mb-6 bg-blue-50/60 border border-blue-100 rounded-lg text-sm text-gray-700 group">
+        <summary className="cursor-pointer list-none px-4 py-2.5 font-medium text-blue-800 hover:underline">
+          Sådan bruger du Indkøb — og hvad du kan skrive ind
+        </summary>
+        <div className="px-4 pb-4 space-y-4 leading-relaxed">
+          <section>
+            <h4 className="font-semibold text-gray-900 mb-1">Hvad siden viser</h4>
+            <p>
+              Alle varer på åbne ordrer, som ikke kan tages fra jeres eget lager, samlet pr. leverandør. Varen placeres hos den
+              foretrukne leverandør (prioritet 1 på produktet), ellers hos den med laveste indkøbspris. Antallet tager højde for
+              leverandørens minimumsantal. Listen bygges hver gang siden åbnes — I skal ikke selv tilføje noget.
+            </p>
+          </section>
+          <section>
+            <h4 className="font-semibold text-gray-900 mb-1">Sådan bestiller du</h4>
+            <ol className="list-decimal pl-5 space-y-1">
+              <li>Find leverandøren (klik på boksen i overblikket for at springe derned).</li>
+              <li>Tryk <strong>Åbn B2B-portal</strong> — eller brug e-mail-linket, hvis leverandøren tager imod bestillinger på mail.</li>
+              <li>Tryk <strong>Kopiér varenr. + antal</strong> og sæt det ind i portalens hurtigbestilling — eller kopiér varenumrene enkeltvis med ⧉.</li>
+              <li>Har leverandøren ikke alt? Fjern fluebenet ved de varer, I ikke bestiller nu — de bliver stående til næste gang.</li>
+              <li>Skriv evt. leverandørens ordrenummer, og tryk <strong>Markér valgte som bestilt</strong>. Varerne flyttes til “Bestilt — afventer levering” og kommer ikke med igen. Fejl? Tryk <strong>Fortryd</strong> dér.</li>
+            </ol>
+          </section>
+          <section>
+            <h4 className="font-semibold text-gray-900 mb-1">Pr. vare eller pr. ordre</h4>
+            <p>
+              <strong>Pr. vare</strong> samler samme vare fra flere ordrer — til én samlet bestilling hjem til butikken.
+              <strong> Pr. ordre</strong> viser varerne fordelt på kundernes ordrer med leveringsadresse — til bestilling med levering
+              direkte til kunden. Brug <strong>Kopiér adresse</strong> og markér ordren som bestilt for sig.
+            </p>
+          </section>
+          <section>
+            <h4 className="font-semibold text-gray-900 mb-1">Bestillingsoplysninger pr. leverandør (alle felter er valgfri)</h4>
+            <p className="mb-1.5">Udfyldes én gang under hver leverandør via <em>Tilføj/Rediger bestillingsoplysninger</em>. Det, du skriver, bruges sådan:</p>
+            <ul className="list-disc pl-5 space-y-0.5">
+              <li><strong>B2B-portal (link)</strong> — den blå knap “Åbn B2B-portal”.</li>
+              <li><strong>Vores kundenr. hos dem</strong> — vises med kopiér-knap og kommer med i bestillingsmailen.</li>
+              <li><strong>Bestillings-e-mail</strong> — linket åbner en færdig mail med alle varer og antal (ellers bruges leverandørens kontakt-e-mail).</li>
+              <li><strong>Bestillings-telefon</strong> — klikbart nummer (ellers leverandørens kontakttelefon).</li>
+              <li><strong>Frist</strong> — fx “kl. 14 — afsendes samme dag”; vises i overblikket øverst.</li>
+              <li><strong>Leveringstid</strong> — fx “1-2 hverdage”; til jer selv.</li>
+              <li><strong>Minimumsordre</strong> og <strong>Fragtfri fra</strong> (kr ekskl. moms) — giver bjælker, der viser, hvor meget der mangler, og “under min.” i overblikket. Så kan I vente med at bestille eller fylde op.</li>
+              <li><strong>Noter</strong> — fx hvor i portalen hurtigbestillingen ligger, eller særlige regler. <strong>Skriv aldrig adgangskoder her.</strong></li>
+            </ul>
+          </section>
+          <section>
+            <h4 className="font-semibold text-gray-900 mb-1">Det, siden ikke gør</h4>
+            <p>
+              Siden sender ikke selv bestillinger til leverandørerne — I bestiller i portalen eller på mail og markerer bagefter.
+              Varer uden leverandør står i en rød boks nederst: tilknyt en leverandør på produktet, så kommer de med.
+            </p>
+          </section>
+        </div>
+      </details>
 
       {sp.ordered && (
         <p className="mb-4 text-sm bg-green-50 border border-green-200 text-green-800 rounded-lg px-4 py-2">
