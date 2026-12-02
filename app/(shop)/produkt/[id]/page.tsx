@@ -15,6 +15,9 @@ import { splitOutlet, attrLabel } from '@/lib/shop/variant-pricing'
 import { getPriceSeries } from '@/lib/shop/price-history'
 import { getOffers, offerKey, type OfferEntity } from '@/lib/shop/offers'
 import { PriceChart } from './_price-chart'
+import { ProductDeals, type KitView, type QtyView } from './_deals'
+import { getDeals, claimAllowed, qtyUnitPrice } from '@/lib/shop/deals'
+import { priceCart } from '@/lib/shop/cart-pricing'
 
 export const dynamic = 'force-dynamic'
 
@@ -80,6 +83,39 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
 async function PriceHistory({ productId, variantId, current }: { productId: string; variantId: string | null; current: number | null }) {
   const series = await getPriceSeries(productId, variantId, current)
   return series ? <PriceChart series={series} /> : null
+}
+
+// Sæt og mængderabat (streames ind). Sætpriserne beregnes med samme funktion som kurven og ordren.
+async function DealsForProduct({ productId, unit, onOffer }: { productId: string; unit: number | null; onOffer: boolean }) {
+  const deals = await getDeals([productId])
+  if (!deals.length) return null
+  const allowed = await claimAllowed([productId])
+  const kr = (n: number) => n.toLocaleString('da-DK', { maximumFractionDigits: 2 }) + ' kr.'
+  const qty: QtyView[] = []
+  const kits: KitView[] = []
+  for (const d of deals) {
+    if (d.kind === 'qty') {
+      if (!unit) continue
+      const u = qtyUnitPrice(d, unit)
+      if (u == null) continue
+      const label = d.discount_type === 'percentage' ? `${d.discount_value} % rabat` : `spar ${kr(Math.round((unit - u) * 100) / 100)} pr. stk.`
+      qty.push({ id: d.id, name: d.name, minQty: d.minQty, unit: u, normal: unit, label, claim: !!allowed.get(productId) && !onOffer, end_date: d.end_date })
+    } else {
+      const members = [...new Set(d.productIds)]
+      const r = await priceCart(members.map(id => ({ id, qty: 1 })))
+      if (!r.ok || r.unavailable.length || !r.applied.some(a => a.id === d.id)) continue
+      const sum = Math.round(members.reduce((s, id) => s + (r.base[id] ?? 0), 0) * 100) / 100
+      kits.push({
+        id: d.id, name: d.name, end_date: d.end_date, kitPrice: r.subtotal, sum,
+        claim: r.applied.find(a => a.id === d.id)!.claim,
+        members: members.map(id => {
+          const l = r.lines.find(x => x.item_id === id)!
+          return { id, name: l.name, price: r.base[id], image: l.image, sku: l.sku, current: id === productId }
+        }),
+      })
+    }
+  }
+  return <ProductDeals kits={kits} qty={qty} />
 }
 
 async function RelatedProducts({ id, category }: { id: string; category: string }) {
@@ -173,7 +209,9 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const variantOffers = Object.fromEntries(offerEntities.flatMap(e => {
     const o = offers.get(offerKey(e)); return o && e.variantId ? [[e.variantId, { price: o.price, before: o.before }]] : []
   }))
-  const variantOfferEnd = hasVariants ? [...offers.values()].map(o => o.end_date).sort()[0] ?? null : null
+  const variantOfferList = hasVariants ? [...offers.values()] : []
+  const variantOfferEnd = variantOfferList.map(o => o.end_date).filter((d): d is string => !!d).sort()[0] ?? null
+  const variantClearance = variantOfferList.length > 0 && variantOfferList.every(o => o.clearance)
   const sellPrice = offer?.price ?? shownPrice
 
   return (
@@ -213,18 +251,18 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
 
           {!hasVariants && offer && (
             <div className="ls-offer-box">
-              <span className="ls-offer-tag">Tilbud</span>
+              <span className="ls-offer-tag">{offer.clearance ? 'Restsalg' : 'Tilbud'}</span>
               <div className="ls-pdp-price">
                 <span><span className="sr-only">Tilbudspris </span>{fmtPrice(offer.price)}</span>
                 <del className="ls-price-before"><span className="sr-only">Førpris </span>{fmtPrice(offer.before)}</del>
               </div>
-              <div className="ls-offer-meta">Spar <strong>{fmtPrice(offer.save)}</strong> · Tilbud t.o.m. {fmtDate(offer.end_date)} · Førpris er den laveste pris de 30 dage før tilbuddet</div>
+              <div className="ls-offer-meta">Spar <strong>{fmtPrice(offer.save)}</strong> · {offer.clearance || !offer.end_date ? 'Udgået vare — så længe lager haves' : `Tilbud t.o.m. ${fmtDate(offer.end_date)}`} · Førpris er den laveste pris de 30 dage før tilbuddet</div>
             </div>
           )}
-          {hasVariants && variantOfferEnd && (
+          {hasVariants && variantOfferList.length > 0 && (
             <div className="ls-offer-box">
               <span className="ls-offer-tag">Tilbud</span>
-              <div className="ls-offer-meta">Udvalgte udgaver er på tilbud t.o.m. {fmtDate(variantOfferEnd)} — vælg udgave for at se prisen. Førpris er den laveste pris de 30 dage før tilbuddet</div>
+              <div className="ls-offer-meta">Udvalgte udgaver er på {variantClearance ? 'restsalg så længe lager haves' : variantOfferEnd ? `tilbud t.o.m. ${fmtDate(variantOfferEnd)}` : 'tilbud'} — vælg udgave for at se prisen. Førpris er den laveste pris de 30 dage før tilbuddet</div>
             </div>
           )}
           {!hasVariants && !offer && (
@@ -258,6 +296,10 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
                 }}
               />
           }
+
+          <Suspense fallback={null}>
+            <DealsForProduct productId={p.id} unit={sellPrice ?? reference ?? null} onOffer={!!offer || Object.keys(variantOffers).length > 0} />
+          </Suspense>
 
           <WishlistBtn name={title} price={sellPrice} image={primaryImage} />
 

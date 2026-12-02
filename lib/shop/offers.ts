@@ -8,6 +8,9 @@ import { createServiceClient } from '@/lib/supabase/server'
 //     slutdato — shoppen viser altid "Tilbud t.o.m. <dato>", så kampagner SKAL have en slutdato
 //   • Tilbudsprisen skal være lavere end førprisen
 // Opfylder et tilbud ikke reglerne, vises og bruges det ikke (admin ser hvorfor på /admin/tilbud).
+// Restsalg (pkt. 4.5): en udgået vare — ingen aktiv leverandør, kun eget lager tilbage — må være nedsat, indtil den er
+// udsolgt (ingen tidsgrænse og ingen slutdato krævet). Der må ikke tilføres nye varer; tilbuddet forsvinder, når
+// det ledige egne lager er 0. Førprisen og 30-dagesreglen for normalprisen gælder stadig.
 // Kilde: kampagner af typen 'individual' med status 'active' og start-/slutdato (campaigns + campaign_products).
 
 const DAY = 86_400_000
@@ -30,7 +33,8 @@ export type ShopOffer = {
   price:      number                 // tilbudspris
   before:     number                 // førpris (laveste pris de 30 dage før start)
   save:       number
-  end_date:   string
+  clearance:  boolean                // restsalg: "så længe lager haves" i stedet for slutdato
+  end_date:   string | null
   start_date: string
   campaign:   string
 }
@@ -77,6 +81,7 @@ export function evaluateOffer(input: {
   isVariant: boolean
   history:   HistoryRow[]            // salgsprisens historik for varen (price_history, sorteret efter tid)
   earlier:   { start_date: string; end_date: string | null; price: number | null }[]   // varens andre tilbud
+  clearance?: boolean                // restsalg (udgået vare med eget lager) — ingen tidsgrænse
 }): OfferCheck {
   const { campaign: c, normal, history } = input
   const reasons: string[] = []
@@ -84,7 +89,7 @@ export function evaluateOffer(input: {
   if (price == null) reasons.push(input.isVariant && c.discount_type === 'fixed_price'
     ? 'Fast tilbudspris kan ikke bruges på varer med varianter — brug procent eller kronebeløb'
     : 'Rabatten giver ingen gyldig tilbudspris')
-  if (!c.end_date) reasons.push('Kampagnen mangler en slutdato (shoppen skal vise "Tilbud t.o.m. …")')
+  if (!c.end_date && !input.clearance) reasons.push('Kampagnen mangler en slutdato (shoppen skal vise "Tilbud t.o.m. …") — kun restsalg af udgåede varer må køre uden')
 
   const start = dayMs(c.start_date)
   const days = c.end_date ? Math.round((dayMs(c.end_date) - start) / DAY) + 1 : 0
@@ -111,7 +116,7 @@ export function evaluateOffer(input: {
 
   if (lastChange != null) {
     if (normalDays < 30) reasons.push(`Normalprisen har kun gjaldt i ${Math.max(0, normalDays)} dage før start — mindst 30`)
-    else if (days > maxDays) reasons.push(`Tilbuddet varer ${days} dage — højst ${maxDays} (halvdelen af de ${normalDays} dage normalprisen har gjaldt)`)
+    else if (days > maxDays && !input.clearance) reasons.push(`Tilbuddet varer ${days} dage — højst ${maxDays} (halvdelen af de ${normalDays} dage normalprisen har gjaldt)`)
   }
 
   // Førpris: laveste pris i de 30 dage før start — normalprisen og evt. tilbudspriser i perioden
@@ -173,7 +178,7 @@ export async function getOffers(entities: OfferEntity[], now = new Date()): Prom
   const today = todayDk(now)
   const byProduct = await campaignsForProducts([...new Set(valid.map(e => e.productId))])
   const activeFor = (pid: string) => (byProduct.get(pid) ?? [])
-    .filter(c => c.status === 'active' && c.start_date <= today && (c.end_date ?? '') >= today)
+    .filter(c => c.status === 'active' && c.start_date <= today && (!c.end_date || c.end_date >= today))
     .sort((a, b) => b.start_date.localeCompare(a.start_date))[0] ?? null
   const withOffer = valid.filter(e => activeFor(e.productId))
   if (!withOffer.length) return result
@@ -186,6 +191,7 @@ export async function getOffers(entities: OfferEntity[], now = new Date()): Prom
     .limit(5000)
   if (error) { console.error('offers/history:', error.message); return result }
   const rows = (hist ?? []) as (HistoryRow & { product_id: string; variant_id: string | null })[]
+  const clearance = await clearanceStock(withOffer)
 
   for (const e of withOffer) {
     const c = activeFor(e.productId)!
@@ -193,17 +199,46 @@ export async function getOffers(entities: OfferEntity[], now = new Date()): Prom
     const history = rows.filter(r => r.product_id === e.productId && (r.variant_id ?? null) === histKey)
     const earlier = (byProduct.get(e.productId) ?? []).filter(o => o.campaign_id !== c.campaign_id)
       .map(o => ({ start_date: o.start_date, end_date: o.end_date, price: offerPrice(o, e.normal!, !!e.variantId) }))
-    const check = evaluateOffer({ campaign: c, normal: e.normal!, isVariant: !!e.variantId, history, earlier })
+    const isClearance = clearance.has(key(e))
+    const check = evaluateOffer({ campaign: c, normal: e.normal!, isVariant: !!e.variantId, history, earlier, clearance: isClearance })
     if (!check.ok || check.price == null || check.before == null) continue
     result.set(key(e), {
-      price: check.price, before: check.before, save: round2(check.before - check.price),
-      start_date: c.start_date, end_date: c.end_date!, campaign: c.name,
+      price: check.price, before: check.before, save: round2(check.before - check.price), clearance: isClearance,
+      start_date: c.start_date, end_date: isClearance ? null : c.end_date, campaign: c.name,
     })
   }
   return result
 }
 
 export const offerKey = key
+
+// Restsalg: varer uden nogen aktiv leverandør (alle udgået/inaktive eller ingen) og med ledigt eget lager.
+// Returnerer nøglerne (produkt|variant) der kan sælges som restsalg lige nu.
+export async function clearanceStock(entities: OfferEntity[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  if (!entities.length) return out
+  const supabase = createServiceClient()
+  const pids = [...new Set(entities.map(e => e.productId))]
+  const vids = entities.map(e => e.variantId).filter((v): v is string => !!v)
+  const [ps, prods, vars] = await Promise.all([
+    supabase.from('product_suppliers').select('product_id, item_status, is_active').in('product_id', pids),
+    supabase.from('products').select('id, own_stock_quantity, own_stock_reserved').in('id', pids),
+    vids.length ? supabase.from('product_variants').select('id, own_stock_quantity, own_stock_reserved').in('id', vids) : Promise.resolve({ data: [] }),
+  ])
+  if ('error' in ps && ps.error) return out
+  const restocks = new Set(((ps.data ?? []) as { product_id: string; item_status: string; is_active: boolean }[])
+    .filter(r => r.is_active && r.item_status !== 'discontinued').map(r => r.product_id))
+  const free = (r?: { own_stock_quantity: number | null; own_stock_reserved: number | null }) =>
+    (r?.own_stock_quantity ?? 0) - (r?.own_stock_reserved ?? 0)
+  const pStock = new Map(((prods.data ?? []) as { id: string; own_stock_quantity: number; own_stock_reserved: number }[]).map(r => [r.id, r]))
+  const vStock = new Map(((vars.data ?? []) as { id: string; own_stock_quantity: number; own_stock_reserved: number }[]).map(r => [r.id, r]))
+  for (const e of entities) {
+    if (restocks.has(e.productId)) continue
+    const stock = e.variantId ? free(vStock.get(e.variantId)) : free(pStock.get(e.productId))
+    if (stock > 0) out.add(key(e))
+  }
+  return out
+}
 
 // Den vare, hvis pris kunden ser på kortet/produktsiden: produktets egen pris, ellers en variant med normalprisen
 // (samme valg som prisudviklingen på produktsiden).
@@ -262,6 +297,12 @@ export async function campaignCompliance(now = new Date()): Promise<CampaignComp
   for (const v of (varRes.data ?? []) as V[]) vars.set(v.product_id, [...(vars.get(v.product_id) ?? []), v])
   const hist = (histRes.data ?? []) as (HistoryRow & { product_id: string; variant_id: string | null })[]
 
+  // Restsalg pr. vare/udgave (udgået hos alle leverandører + ledigt eget lager)
+  const clearAll = await clearanceStock(pids.flatMap((pid): OfferEntity[] => {
+    const vs = vars.get(pid) ?? []
+    return vs.length ? vs.map(v => ({ productId: pid, variantId: v.id, normal: null })) : [{ productId: pid, variantId: null, normal: null }]
+  }))
+
   return list.map(c => {
     const rows: ComplianceRow[] = []
     for (const cp of c.campaign_products) {
@@ -282,7 +323,9 @@ export async function campaignCompliance(now = new Date()): Promise<CampaignComp
         const hk = t.variantId && t.own ? t.variantId : null
         const earlier = (byProduct.get(p.id) ?? []).filter(o => o.campaign_id !== c.id)
           .map(o => ({ start_date: o.start_date, end_date: o.end_date, price: offerPrice(o, t.normal!, !!t.variantId) }))
-        const chk = evaluateOffer({ campaign: ref, normal: t.normal!, isVariant: !!t.variantId, earlier,
+        const isClear = clearAll.has(key({ productId: p.id, variantId: t.variantId }))
+        if (isClear) reasons.add('Restsalg (udgået vare med eget lager) — må køre til udsolgt')
+        const chk = evaluateOffer({ campaign: ref, normal: t.normal!, isVariant: !!t.variantId, earlier, clearance: isClear,
           history: hist.filter(h => h.product_id === p.id && (h.variant_id ?? null) === hk) })
         first ??= chk
         if (chk.ok) ok++

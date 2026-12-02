@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { CategoryTile } from '../_category-tile'
 import { createServiceClient } from '@/lib/supabase/server'
 import type { Metadata } from 'next'
 import { getCategoryCounts } from '@/lib/shop/categories'
@@ -72,22 +73,7 @@ export default async function CategoriesPage() {
       {/* Grid */}
       <div className="ls-catgrid-full">
         {categories.map(c => (
-          <Link key={c.slug} href={`/kategorier/${c.slug}`} className="ls-cattile-full">
-            <div className="ls-cattile-full-icon">
-              {c.image_url
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={c.image_url} alt={c.name} />
-                : <span>{c.icon}</span>}
-            </div>
-            <div className="ls-cattile-full-body">
-              <div className="ls-cattile-full-name">{c.name}</div>
-              {c.description && (
-                <div className="ls-cattile-full-desc">{c.description}</div>
-              )}
-              <div className="ls-cattile-full-count">{c.count.toLocaleString('da-DK')} varer</div>
-            </div>
-            <div className="ls-cattile-full-arrow">→</div>
-          </Link>
+          <CategoryTile key={c.slug} href={`/kategorier/${c.slug}`} name={c.name} description={c.description} count={c.count} image={c.image_url} icon={c.icon} />
         ))}
       </div>
 

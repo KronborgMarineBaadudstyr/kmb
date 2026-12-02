@@ -76,6 +76,10 @@ Afledte toner (ikke i guiden, men nødvendige): `--ink-2` / `--ink-3` (navy-tone
 
 **Tilbud:** mærkat "Tilbud" (som Outlet), førpris overstreget i `--ink-3` foran tilbudsprisen i fed navy (`ls-price-before` / `ls-price-offer`). Sitet bruger orange til tilbudsprisen — vi bruger navy. Produktsiden: `ls-offer-box` med mærkat, pris, "Spar … · Tilbud t.o.m. …".
 
+**Sæt og mængderabat:** `ls-deal` — mist-boks med navy venstrekant (som infoboksen), mærkat "Sæt"/"Mængderabat", sætpris fed navy, knap "Læg sættet i kurven". Restsalg bruger mærkatet "Restsalg".
+
+**Kategorifliser med foto:** `ls-cattile-photo` — billedet fylder flisen (1:1,05), navnet i Playfair 14 px versaler på hvid etiket (88 %) nederst, let skygge, 0 px hjørner. Uden billede: ikon-flise.
+
 **Sektionsbånd:** mist-båndet har god luft (88 px top / 80 px bund på desktop).
 
 **Ikke overtaget (endnu):** sitets hvide topbjælke med logo og rund søgning over en navy menulinje, kategorifliser med foto og hvid etiket, og sidefod med fire kolonner (Playfair 20 px overskrifter) + mørk bundlinje (#101218).

@@ -28,7 +28,8 @@ async function saveCampaign(formData: FormData) {
   if (!['draft', 'active', 'ended'].includes(status)) throw new Error('Ugyldig status')
   if ((start && !DATE.test(start)) || (end && !DATE.test(end))) throw new Error('Ugyldig dato')
   let fejl = ''
-  if (status === 'active' && (!start || !end)) fejl = 'En aktiv kampagne skal have både start- og slutdato'
+  const kind = String(formData.get('kind') ?? 'individual')
+  if (status === 'active' && kind === 'individual' && (!start || !end)) fejl = 'Et aktivt tilbud skal have både start- og slutdato'
   else if (start && end && end < start) fejl = 'Slutdatoen ligger før startdatoen'
   if (fejl) redirect(`/admin/tilbud?fejl=${encodeURIComponent(fejl)}`)
   const { error } = await createServiceClient().from('campaigns')
@@ -39,9 +40,18 @@ async function saveCampaign(formData: FormData) {
   redirect('/admin/tilbud?gemt=1')
 }
 
+type DealCampaign = { id: string; name: string; type: string; status: string; discount_type: string | null; discount_value: number | null
+  bundle_qty: number | null; kit_price: number | null; start_date: string | null; end_date: string | null; campaign_products: { product_id: string }[] }
+
 export default async function OffersPage({ searchParams }: { searchParams: Promise<{ fejl?: string; gemt?: string }> }) {
   const sp = await searchParams
-  const campaigns = await campaignCompliance()
+  const [campaigns, { data: dealRows }] = await Promise.all([
+    campaignCompliance(),
+    createServiceClient().from('campaigns')
+      .select('id, name, type, status, discount_type, discount_value, bundle_qty, kit_price, start_date, end_date, campaign_products ( product_id )')
+      .in('type', ['bundle_qty', 'bundle_kit']).order('created_at', { ascending: false }).limit(50),
+  ])
+  const deals = (dealRows ?? []) as DealCampaign[]
 
   return (
     <div className="p-8 max-w-6xl space-y-5">
@@ -83,6 +93,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
             </div>
             <form action={saveCampaign} className="px-4 py-2 border-b border-gray-100 bg-gray-50 flex flex-wrap items-end gap-3 text-sm">
               <input type="hidden" name="id" value={c.id} />
+              <input type="hidden" name="kind" value="individual" />
               <label className="flex flex-col text-xs text-gray-500">Start
                 <input type="date" name="start_date" defaultValue={c.start_date ?? ''} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900" />
               </label>
@@ -142,6 +153,49 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
           </section>
         )
       })}
+
+      <div className="pt-4 border-t border-gray-200">
+        <h3 className="text-lg font-semibold text-gray-900">Sæt og mængderabat</h3>
+        <p className="text-sm text-gray-500 max-w-3xl mt-1">
+          Mængderabat (køb mindst N stk.) og sæt/kit (alle varerne samlet) fra Prissætning vises på produktsiden og trækkes automatisk i kurven,
+          når kampagnen er <strong>Aktiv</strong> og inden for datoerne (slutdato er valgfri). &quot;Spar&quot; og &quot;normalt X kr.&quot; vises kun, når varernes
+          enkeltpriser har gjaldt i mindst 30 dage (retningslinjerne pkt. 8–9). Sæt fra Bundler &amp; Kampagner styres af deres egen Aktiv-knap.
+        </p>
+      </div>
+      {deals.length === 0 && <p className="text-sm text-gray-500">Ingen sæt- eller mængdekampagner.</p>}
+      {deals.map(d => (
+        <section key={d.id} className="bg-white border border-gray-200 rounded-lg">
+          <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <h4 className="font-semibold text-gray-900">{d.name}</h4>
+            <span className="text-sm text-gray-600">
+              {d.type === 'bundle_qty'
+                ? `Mængderabat: ${d.bundle_qty ?? '?'}+ stk. → ${d.discount_type === 'percentage' ? `${d.discount_value} %` : d.discount_type === 'fixed_price' ? `stykpris ${kr(d.discount_value)}` : `${kr(d.discount_value)} pr. stk.`}`
+                : `Sæt: ${d.kit_price ? `samlet ${kr(d.kit_price)}` : `${d.discount_value ?? 0} % af summen`}`}
+            </span>
+            <span className="text-sm text-gray-500">{d.campaign_products.length} varer</span>
+            {d.type === 'bundle_kit' && d.campaign_products.length < 2 && <span className="text-sm text-red-700">Et sæt skal have mindst 2 varer</span>}
+            {d.type === 'bundle_qty' && !(Number(d.bundle_qty) > 1) && <span className="text-sm text-red-700">Mindsteantal mangler</span>}
+          </div>
+          <form action={saveCampaign} className="px-4 py-2 bg-gray-50 flex flex-wrap items-end gap-3 text-sm">
+            <input type="hidden" name="id" value={d.id} />
+            <input type="hidden" name="kind" value={d.type} />
+            <label className="flex flex-col text-xs text-gray-500">Start
+              <input type="date" name="start_date" defaultValue={d.start_date ?? ''} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900" />
+            </label>
+            <label className="flex flex-col text-xs text-gray-500">Slut (valgfri)
+              <input type="date" name="end_date" defaultValue={d.end_date ?? ''} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900" />
+            </label>
+            <label className="flex flex-col text-xs text-gray-500">Status
+              <select name="status" defaultValue={d.status} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900">
+                <option value="draft">Kladde (vises ikke)</option>
+                <option value="active">Aktiv</option>
+                <option value="ended">Afsluttet</option>
+              </select>
+            </label>
+            <button className="px-3 py-1.5 bg-gray-900 text-white rounded-md text-sm">Gem</button>
+          </form>
+        </section>
+      ))}
     </div>
   )
 }
