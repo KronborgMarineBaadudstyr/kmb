@@ -32,7 +32,7 @@ export function AddToCartBtn({ product }: Props) {
         className={`ls-btn-primary${added ? ' is-done' : ''}`}
         style={{ flex: 1 }}
       >
-        {added ? '✓ Lagt i kurv' : product.price > 0 ? `Læg i kurv · ${fmtPrice(product.price * qty)}` : 'Læg i kurv'}
+        {added ? '✓ Lagt i kurv' : product.price > 0 ? `Tilføj til kurv · ${fmtPrice(product.price * qty)}` : 'Tilføj til kurv'}
       </button>
     </div>
   )

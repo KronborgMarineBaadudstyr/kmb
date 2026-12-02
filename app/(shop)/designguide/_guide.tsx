@@ -44,7 +44,7 @@ export function DesignGuide() {
         så siden viser præcis hvordan shoppen ser ud. Farver, skrift og knapper ændres ét sted: tokens i <code>shop.css</code>.
       </p>
 
-      <div className="ls-section-header"><h2>01 Farvepalette</h2></div>
+      <h2 style={{ margin: '56px 0 20px' }}>01 Farvepalette</h2>
       <div style={grid(220)}>
         {COLORS.map(c => (
           <div key={c.hex}>
@@ -60,7 +60,7 @@ export function DesignGuide() {
         {STATUS.map(s => <span key={s.token} style={{ color: `var(${s.token})`, fontWeight: 600, marginRight: 12 }}>■ {s.name}</span>)}
       </p>
 
-      <div className="ls-section-header"><h2>02 Typografi</h2></div>
+      <h2 style={{ margin: '56px 0 20px' }}>02 Typografi</h2>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {TYPE.map(({ tag: Tag, label: l, sizes, font }) => (
           <div key={Tag} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 24, rowGap: 2, alignItems: 'baseline', borderBottom: '1px solid var(--line-2)', paddingBottom: 12 }}>
@@ -79,13 +79,19 @@ export function DesignGuide() {
       </div>
       <p style={label}>Størrelser: desktop / tablet (≤ 1024 px) / mobil (≤ 767 px). Vægte: 400, 600, 700.</p>
 
-      <div className="ls-section-header"><h2>03 Knapper</h2></div>
+      <h2 style={{ margin: '56px 0 20px' }}>03 Knapper</h2>
       <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div><button className="ls-btn">Tilføj til kurv</button><p style={label}>Normal</p></div>
         <div><button className="ls-btn is-hover">Tilføj til kurv</button><p style={label}>Hover</p></div>
         <div><button className="ls-btn" disabled>Tilføj til kurv</button><p style={label}>Deaktiveret</p></div>
       </div>
-      <p style={label}>Padding 15 / 26 px · 1 px kant · 0 px hjørner · 16 px, versaler. Én knaptype i hele shoppen.</p>
+      <p style={label}>Padding 15 / 26 px · 1 px kant · 0 px hjørner · 14 px fed, versaler, 1 px spatiering (som kronborgmarinebaadudstyr.dk). Én knaptype i hele shoppen.</p>
+      <h6 style={{ margin: '28px 0 10px' }}>Sektionsoverskrift med knap</h6>
+      <div className="ls-section-header" style={{ margin: 0 }}>
+        <h2>Nyeste produkter</h2>
+        <a className="ls-btn" href="#">Se alle</a>
+      </div>
+      <p style={label}>Playfair Display 14 px fed, versaler, 3 px spatiering — med “Se alle” som knap til højre.</p>
       <section className="ls-section ls-section--navy ls-on-dark" style={{ marginTop: 24, paddingBlock: 32 }}>
         <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'center' }}>
           <button className="ls-btn">Se alle kategorier</button>
@@ -94,7 +100,7 @@ export function DesignGuide() {
         </div>
       </section>
 
-      <div className="ls-section-header"><h2>Sektioner</h2></div>
+      <h2 style={{ margin: '56px 0 20px' }}>Sektioner</h2>
       <section className="ls-section ls-section--mist" style={{ paddingBlock: 32 }}>
         <h3 style={{ margin: '0 0 8px' }}>Sektionsbaggrund / sekundær</h3>
         <p style={{ margin: 0, color: 'var(--ink-2)' }}>Lyse bånd i fuld bredde (<code>ls-section ls-section--mist</code>) adskiller indhold uden skygger. Kort ligger hvide ovenpå.</p>
@@ -107,7 +113,7 @@ export function DesignGuide() {
         <p style={{ margin: 0, opacity: .85 }}>Navy bånd (<code>ls-section ls-section--navy ls-on-dark</code>) til hero, fremhævede budskaber og sidefod.</p>
       </section>
 
-      <div className="ls-section-header"><h2>Formularer og valg</h2></div>
+      <h2 style={{ margin: '56px 0 20px' }}>Formularer og valg</h2>
       <div style={{ ...grid(260), alignItems: 'end' }}>
         <label className="ls-form-group"><span className="ls-label">E-mail</span><input className="ls-input" placeholder="navn@eksempel.dk" /></label>
         <div className="ls-varpicker-group">
@@ -121,7 +127,7 @@ export function DesignGuide() {
         </div>
         <div className="ls-add-to-cart">
           <div className="ls-qty"><button>−</button><span>1</span><button>+</button></div>
-          <button className="ls-btn-primary" style={{ flex: 1 }}>Læg i kurv</button>
+          <button className="ls-btn-primary" style={{ flex: 1 }}>Tilføj til kurv</button>
         </div>
       </div>
       <div className="ls-boatprompt" style={{ marginTop: 24 }}>

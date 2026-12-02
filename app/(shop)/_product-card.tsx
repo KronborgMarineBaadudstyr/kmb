@@ -17,14 +17,11 @@ type Product = {
   primary_image_url?: string | null
 }
 
+// Som på kronborgmarinebaadudstyr.dk: "249,00 kr."
 function PriceDisplay({ price }: { price: number }) {
-  const whole = Math.floor(price)
-  const cents = Math.round((price - whole) * 100)
   return (
     <span className="ls-prodcard-price-wrap">
-      <span className="ls-prodcard-price-kr">kr</span>
-      <span className="ls-prodcard-price-whole">{whole.toLocaleString('da-DK')}</span>
-      {cents > 0 && <span className="ls-prodcard-price-cents">,{String(cents).padStart(2, '0')}</span>}
+      {price.toLocaleString('da-DK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kr.
     </span>
   )
 }
@@ -39,7 +36,6 @@ export function ProductCard({ product: p }: { product: Product }) {
 
   const hasVariants = (p.variant_count ?? 0) > 0
   const displayPrice = p.display_price ?? p.sales_price
-  const firstCat = p.categories?.[0]
 
   function handleAdd(e: React.MouseEvent) {
     e.preventDefault()
@@ -64,24 +60,21 @@ export function ProductCard({ product: p }: { product: Product }) {
         ) : (
           <span className="placeholder">⚓</span>
         )}
+        {(p.outlet_count ?? 0) > 0 && <span className="ls-prodcard-badge" title="Enkelte udgaver sælges til outlet-pris">Outlet</span>}
       </div>
       <div className="ls-prodcard-body">
-        <div className="ls-prodcard-meta">
-          {p.brand && <span className="ls-prodcard-brand">{p.brand}</span>}
-          {firstCat && <span className="ls-prodcard-cat">{firstCat}</span>}
-        </div>
+        {p.brand && <div className="ls-prodcard-brand">{p.brand}</div>}
         <div className="ls-prodcard-name">{p.name}</div>
         <div className="ls-prodcard-price">
           {displayPrice
             ? <PriceDisplay price={displayPrice} />
             : <span className="ls-prodcard-price-unknown">Pris ukendt</span>}
-          {(p.outlet_count ?? 0) > 0 && <span className="ls-outlet-tag" title="Enkelte udgaver sælges til outlet-pris">Outlet</span>}
         </div>
         <button
           onClick={handleAdd}
           className={`ls-prodcard-btn${toasted ? ' toasted' : ''}`}
         >
-          {toasted ? '✓ Lagt i kurv' : hasVariants ? 'Vælg variant →' : 'Læg i kurv'}
+          {toasted ? '✓ Lagt i kurv' : hasVariants ? 'Vælg variant' : 'Tilføj til kurv'}
         </button>
       </div>
     </Link>

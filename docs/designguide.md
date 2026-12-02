@@ -1,6 +1,10 @@
 # Designguide — Kronborg Marine Bådudstyr (LoveSailing.dk)
 
-Kilde: grafikerens `Kronborg_Marine_Designguide_v5.pdf` (ligger ved siden af denne fil).
+Kilder:
+1. Grafikerens `Kronborg_Marine_Designguide_v5.pdf` (ligger ved siden af denne fil) — farver, skrifttyper, knapper
+2. **kronborgmarinebaadudstyr.dk** (butikkens nuværende site) — hvor guiden ikke er detaljeret nok, følges sitet.
+   Ejerens ord: "væk fra de runde hjørner, og de orange knapper over i noget som designguiden allerede indeholder fra dette site".
+   Værdierne herunder er aflæst fra sitets beregnede styles (december 2026)
 Gælder **shoppen** (`app/(shop)`). Admin (`/admin`) bruger fortsat Tailwind og er ikke omfattet.
 
 Levende udgave med shoppens rigtige komponenter: **`/designguide`** (kun for admins).
@@ -36,7 +40,7 @@ Afledte toner (ikke i guiden, men nødvendige): `--ink-2` / `--ink-3` (navy-tone
 | H6 – Mindste overskrift | 16 | 16 | 16 | `--fs-h6` |
 | Brødtekst | 16 | 16 | 16 | `--fs-body` |
 | Lille tekst / hjælpetekst | 14 | 14 | 14 | `--fs-small` |
-| Knaptekst | 16 | 16 | 16 | `--fs-btn` |
+| Knaptekst | 14 | 14 | 14 | `--fs-btn` (guiden: 16 — sitet bruger 13–14 px fed) |
 
 - Linjehøjde: brødtekst 1,55 (`--lh-body`), overskrifter 1,1–1,3 (`--lh-heading` = 1,2)
 - Vægte: 400 normal, 600 semibold, 700 fed — ingen 500/800
@@ -53,16 +57,31 @@ Afledte toner (ikke i guiden, men nødvendige): `--ink-2` / `--ink-3` (navy-tone
 | Hover | `#1A2543` | `#FFFFFF` | 1 px `#1A2543` | 0 px |
 
 - Padding 15 px top/bund · 26 px højre/venstre (`--btn-py` / `--btn-px`)
-- Knaptekst 16 px, semibold, versaler (som "TILFØJ TIL KURV" i guiden)
+- Knaptekst 14 px, fed (700), versaler, 1 px spatiering — som "TILFØJ TIL KURV" / "SE ALLE" på kronborgmarinebaadudstyr.dk
 - Klasser: `ls-btn` (ny kode) — de ældre `ls-btn-primary`, `ls-btn-ghost`, `ls-checkout-btn`, `ls-prodcard-btn`, `ls-save-cart-submit`, `ls-checkout-login-btn` deler de samme regler
 - Fuld bredde: `ls-btn--block`. Bekræftet handling ("✓ Lagt i kurv"): klassen `is-done` / `toasted` viser hover-tilstanden
 - På navy baggrund (`ls-on-dark` eller hero): hvid kant og tekst, hover = hvid baggrund med navy tekst
-- Produktkortenes knap har mindre vandret padding (12 px / 10 px), så den kan være i et smalt kort på mobil
+- Produktkortenes knap er centreret med normal bredde; på smal mobil (≤ 480 px) fylder den kortets bredde med mindre padding
+
+## Fra kronborgmarinebaadudstyr.dk
+
+**Sektionsoverskrift** (fx "NYESTE PRODUKTER"): Playfair Display 14 px, 700, versaler, 3 px spatiering, navy. "Se alle" som almindelig knap (`ls-btn`) til højre. Klasse: `ls-section-header` med `<h2>` + `<Link className="ls-btn">`.
+
+**Produktkort** (`_product-card.tsx`):
+- Hvidt kort, 1 px lys kant, skygge `0 3px 7px rgba(0,0,0,.07)` (`--sh-card`), 0 px hjørner
+- Billede på hvid; nederste felt `--card-body` (#f7f8fb), alt centreret
+- Brand (lille, versaler) → navn (16 px, 500) → pris "249,00 kr." (16 px, 600, navy) → knap "TILFØJ TIL KURV" / "VÆLG VARIANT"
+- Mærkat i billedets øverste højre hjørne (`ls-prodcard-badge`, fx Outlet): navy 92 %, hvid 14 px, padding 6/14 — kantet (sitets "Vores pris" har 8 px hjørner, dem dropper vi)
+- Sitet viser tilbudspris i orange — vi bruger ingen orange (ikke i paletten)
+
+**Sektionsbånd:** mist-båndet har god luft (88 px top / 80 px bund på desktop).
+
+**Ikke overtaget (endnu):** sitets hvide topbjælke med logo og rund søgning over en navy menulinje, kategorifliser med foto og hvid etiket, og sidefod med fire kolonner (Playfair 20 px overskrifter) + mørk bundlinje (#101218).
 
 ## Afledte regler (følger af guiden)
 
 - **0 px hjørner overalt** — knapper, felter, kort, tags, bokse. Kun runde tællere er runde
-- **Fladt udtryk:** ingen skygger eller "løft" ved hover på kort; hover = navy kant. Skygge kun på ting der svæver (toast)
+- **Næsten fladt:** kun produktkortets lette skygge (`--sh-card`) og ting der svæver (toast). Intet "løft" ved hover; hover = navy kant
 - **Sektioner:** brug fuldbredde-bånd i stedet for afrundede kasser — `ls-section ls-section--mist` (sekundær) og `ls-section ls-section--navy ls-on-dark` (primær). Hero, kategori-hero og sidefod er navy bånd
 - Formularfelter: hvid baggrund, 1 px kant (`--line`), navy kant ved fokus
 - Links i brødtekst: navy med understregning

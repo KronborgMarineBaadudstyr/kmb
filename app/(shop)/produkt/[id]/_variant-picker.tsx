@@ -125,7 +125,7 @@ export function VariantPicker({ variants, productId, productName, basePrice, ima
           onClick={handleAdd}
           disabled={!matched || !inStock}
         >
-          {toasted ? '✓ Lagt i kurv' : matched ? 'Læg i kurv' : 'Vælg variant'}
+          {toasted ? '✓ Lagt i kurv' : matched ? 'Tilføj til kurv' : 'Vælg variant'}
         </button>
       )}
 

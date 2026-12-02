@@ -85,7 +85,7 @@ export default async function HomePage() {
       {/* Vælg bådtype — derunder kategorierne */}
       <div className="ls-section-header">
         <h2>Hvilken båd har du?</h2>
-        <Link href="/kategorier">Alle kategorier</Link>
+        <Link href="/kategorier" className="ls-btn">Alle kategorier</Link>
       </div>
       <div className="ls-boatgrid">
         {boats.map(b => (
@@ -106,7 +106,7 @@ export default async function HomePage() {
         <section className="ls-section ls-section--mist" style={{ marginTop: 48 }}>
           <div className="ls-section-header">
             <h2>Nyeste produkter</h2>
-            <Link href="/kategorier">Se alle</Link>
+            <Link href="/kategorier" className="ls-btn">Se alle</Link>
           </div>
           <div className="ls-rail">
             {newest.map(p => (
@@ -121,7 +121,7 @@ export default async function HomePage() {
         <>
           <div className="ls-section-header">
             <h2>Populære produkter</h2>
-            <Link href="/soeg">Udforsk</Link>
+            <Link href="/soeg" className="ls-btn">Udforsk</Link>
           </div>
           <div className="ls-rail">
             {priced.map(p => (
