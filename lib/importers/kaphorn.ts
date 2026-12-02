@@ -165,10 +165,13 @@ function strOrNull(val: unknown): string | null {
   return s || null
 }
 
-// VejlInclMoms is incl. 25% Danish VAT — convert to excl. VAT
-function vejlExclVat(val: unknown): number | null {
+// Kap-Horns felt hedder "VejlInclMoms", men priserne står UDEN moms (bekræftet af butikken, dec. 2026).
+// recommended_sales_price er i hele systemet vejledende udsalgspris INKL. moms (den bruges direkte som salgspris
+// i shoppen), så der lægges 25 % moms på. Tidligere blev der fejlagtigt trukket moms fra (÷ 1,25).
+const VAT = 1.25
+function vejlInclVat(val: unknown): number | null {
   const n = toNum(val)
-  return n != null && n > 0 ? Math.round((n / 1.25) * 100) / 100 : null
+  return n != null && n > 0 ? Math.round(n * VAT * 100) / 100 : null
 }
 
 // ── PDF-links (direkte URL — ingen upload til Storage) ───────
@@ -280,7 +283,7 @@ export async function importKapHorn(
         if (!sku) { processed++; continue }
 
         const ean      = normalizeEan(p.ean13)
-        const vejlExcl = vejlExclVat(p.VejlInclMoms)
+        const vejlIncl = vejlInclVat(p.VejlInclMoms)
         const match    = ean ? (productByEan[ean] ?? null) : null
         const existing = existingBySku[sku]
 
@@ -322,7 +325,7 @@ export async function importKapHorn(
           supplier_sku:            sku,
           supplier_product_name:   headLine || sku,
           purchase_price:          null,   // Not in feed
-          recommended_sales_price: vejlExcl,
+          recommended_sales_price: vejlIncl,
           moq:                     toNum(p.Pack) ?? 1,
           supplier_images:         supplierImages,
           supplier_files:          supplierFiles,
@@ -336,7 +339,7 @@ export async function importKapHorn(
           extra_data: {
             ean,
             mps_sku:        strOrNull(p['MPS-Child-Vnr']),
-            vejl_incl_moms: toNum(p.VejlInclMoms),
+            vejl_excl_moms: toNum(p.VejlInclMoms),   // Kap-Horns tal som det står i filen (uden moms)
             long_spec_html: strOrNull(p.LongSpecPdfHtml),
           },
           variant_id: null,
@@ -397,7 +400,7 @@ export async function importKapHorn(
             supplier_sku:            sku,
             supplier_product_name:   supplierData.supplier_product_name,
             purchase_price:          null,
-            recommended_sales_price: vejlExcl,
+            recommended_sales_price: vejlIncl,
             manufacturer_sku:        supplierData.manufacturer_sku,
             supplier_parent_sku:     supplierData.supplier_parent_sku,
             supplier_grandparent_sku: supplierData.supplier_grandparent_sku,
@@ -414,7 +417,7 @@ export async function importKapHorn(
             color:                   farve,
             size:                    size,
             ...supplierData.extra_data,
-            vejl_incl_moms:          toNum(p.VejlInclMoms),
+            vejl_excl_moms:          toNum(p.VejlInclMoms),
           }
 
           if (stagingRow && stagingRow.status !== 'pending_review') {

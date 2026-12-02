@@ -66,6 +66,10 @@ vercel.json             # Cron job schedules
 - Felter: ItemId, Text, InStock, SalesPrice, GrossSalesPrice, EAN, Height, Length, Width, NetWeight, PipedItemDetailsText, CatParent, CatChild
 - Login (brugernavn + adgangskode, CASE SENSITIVE) ligger på leverandørrækken i databasen — sættes via `supabase/local/columbus_credentials.sql` (gitignored). Skriv aldrig adgangskoden i repoet
 
+### Kap-Horn — priser
+- Feltet `VejlInclMoms` står **uden moms** trods navnet (bekræftet af butikken). Importen ganger med 1,25, fordi `recommended_sales_price` overalt er vejl. udsalgspris **inkl. moms** (bruges direkte som salgspris). `extra_data.vejl_excl_moms` = tallet fra filen. Indkøbspris findes ikke i feedet
+- Konvention for alle leverandører: `purchase_price` ekskl. moms, `recommended_sales_price` og `sales_price` inkl. moms
+
 ### Scanmarine
 - CSV download URL: `https://scanmarine.dk/api/produkter`
 - Semikolon-separeret, dansk talformat (1.234,56)
