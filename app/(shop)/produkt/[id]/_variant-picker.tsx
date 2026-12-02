@@ -26,13 +26,14 @@ type Props = {
   image?:      string | null
   attrOrder?:  AttrOrder      // rækkefølge fra Sortiment → Variant-egenskaber
   outlet?:     Variant[]      // varianter med afvigende pris — vises som selvstændige outlet-varer
+  offers?:     Record<string, { price: number; before: number }>   // variant-id → tilbud (lib/shop/offers.ts)
 }
 
 function fmtPrice(n: number) {
   return n.toLocaleString('da-DK', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' kr'
 }
 
-export function VariantPicker({ variants, productId, productName, basePrice, image, attrOrder = [], outlet = [] }: Props) {
+export function VariantPicker({ variants, productId, productName, basePrice, image, attrOrder = [], outlet = [], offers = {} }: Props) {
   const { add } = useCart()
   const [selected, setSelected] = useState<string | null>(null)
   const [toasted, setToasted]   = useState(false)
@@ -55,7 +56,8 @@ export function VariantPicker({ variants, productId, productName, basePrice, ima
     })
   ) ?? null
 
-  const price     = matched?.sales_price ?? basePrice
+  const offer     = matched ? offers[matched.id] ?? null : null
+  const price     = offer?.price ?? matched?.sales_price ?? basePrice
   const inStock   = matched ? available(matched) > 0 : true
 
   function handleAdd() {
@@ -112,7 +114,8 @@ export function VariantPicker({ variants, productId, productName, basePrice, ima
 
       {matched && (
         <div className="ls-varpicker-summary">
-          {price && <span className="ls-varpicker-price">{fmtPrice(price)}</span>}
+          {offer && <del className="ls-price-before"><span className="sr-only">Førpris </span>{fmtPrice(offer.before)}</del>}
+          {price && <span className="ls-varpicker-price">{offer && <span className="sr-only">Tilbudspris </span>}{fmtPrice(price)}</span>}
           <span className={`ls-varpicker-stock ${inStock ? 'in' : 'out'}`}>
             {inStock ? `${available(matched)} på lager` : 'Ikke på lager'}
           </span>

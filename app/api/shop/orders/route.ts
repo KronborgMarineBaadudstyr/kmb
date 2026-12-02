@@ -7,6 +7,7 @@ import { getShopUser } from '@/lib/shop/auth'
 import { payAtPickupEligible } from '@/lib/shop/customers'
 import { sendOrderConfirmation } from '@/lib/shop/order-email'
 import { getCurrentAdmin } from '@/lib/admin-auth'
+import { getOffers, offerKey, type OfferEntity } from '@/lib/shop/offers'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,6 +18,7 @@ type Line = {
   cart_id: string; product_id: string; variant_id: string | null
   sku: string; name: string; image: string | null
   qty: number; price: number; line_total: number
+  offer?: { before: number; campaign: string; normal: number }   // solgt til tilbudspris (lib/shop/offers.ts)
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -107,12 +109,25 @@ export async function POST(request: Request) {
   const unavailable: string[] = []
   const changed: { id: string; price: number }[] = []
 
-  for (const it of parsed) {
+  // Gældende tilbud (samme regler og beregning som i shoppen) — prisen genberegnes her, aldrig fra klienten
+  const normalOf = (it: typeof parsed[number]) => {
+    const p = pMap.get(it.productId), v = it.variantId ? vMap.get(it.variantId) : null
+    return it.variantId ? (v?.sales_price ?? p?.sales_price ?? null) : (p?.sales_price ?? null)
+  }
+  const entities: OfferEntity[] = parsed.map(it => ({
+    productId: it.productId, variantId: it.variantId, normal: normalOf(it),
+    ownPrice: it.variantId ? vMap.get(it.variantId)?.sales_price != null : undefined,
+  }))
+  const offers = await getOffers(entities)
+
+  for (const [n, it] of parsed.entries()) {
     const p = pMap.get(it.productId)
     const v = it.variantId ? vMap.get(it.variantId) : null
     const sellable = p && !['archived', 'rejected'].includes(p.status)
       && (!it.variantId || (v && v.product_id === p.id && v.status === 'active'))
-    const price = it.variantId ? (v?.sales_price ?? p?.sales_price ?? null) : (p?.sales_price ?? null)
+    const normal = normalOf(it)
+    const offer  = offers.get(offerKey(entities[n])) ?? null
+    const price  = offer?.price ?? normal
     if (!p || !sellable || price == null || price <= 0) { unavailable.push(it.id); continue }
 
     if (Math.abs(price - it.price) > 0.005) changed.push({ id: it.id, price })
@@ -125,6 +140,7 @@ export async function POST(request: Request) {
       sku: v?.internal_variant_sku ?? p.internal_sku,
       name: attrs ? `${p.name} — ${attrs}` : p.name,
       image, qty: it.qty, price, line_total: Math.round(price * it.qty * 100) / 100,
+      ...(offer && normal != null ? { offer: { before: offer.before, campaign: offer.campaign, normal } } : {}),
     })
   }
 

@@ -74,6 +74,8 @@ Afledte toner (ikke i guiden, men nødvendige): `--ink-2` / `--ink-3` (navy-tone
 - Mærkat i billedets øverste højre hjørne (`ls-prodcard-badge`, fx Outlet): navy 92 %, hvid 14 px, padding 6/14 — kantet (sitets "Vores pris" har 8 px hjørner, dem dropper vi)
 - Sitet viser tilbudspris i orange — vi bruger ingen orange (ikke i paletten)
 
+**Tilbud:** mærkat "Tilbud" (som Outlet), førpris overstreget i `--ink-3` foran tilbudsprisen i fed navy (`ls-price-before` / `ls-price-offer`). Sitet bruger orange til tilbudsprisen — vi bruger navy. Produktsiden: `ls-offer-box` med mærkat, pris, "Spar … · Tilbud t.o.m. …".
+
 **Sektionsbånd:** mist-båndet har god luft (88 px top / 80 px bund på desktop).
 
 **Ikke overtaget (endnu):** sitets hvide topbjælke med logo og rund søgning over en navy menulinje, kategorifliser med foto og hvid etiket, og sidefod med fire kolonner (Playfair 20 px overskrifter) + mørk bundlinje (#101218).

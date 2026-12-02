@@ -2,6 +2,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/api-admin'
 import { splitOutlet } from '@/lib/shop/variant-pricing'
+import { getOffers, displayEntity, offerKey } from '@/lib/shop/offers'
 
 export const dynamic = 'force-dynamic'
 
@@ -180,11 +181,20 @@ export async function GET(request: Request) {
     list.push({ id: row.id, sales_price: row.sales_price }); variantsByProduct.set(row.product_id, list)
   }
 
-  const products = productList.map(p => {
+  // Tilbud (kun shoppen): gældende kampagner der opfylder reglerne for prismarkedsføring (lib/shop/offers.ts)
+  const entities = productList.map(p => {
+    const vs = variantsByProduct.get(p.id) ?? []
+    const split = vs.length ? splitOutlet(vs, (p.sales_price as number | null) ?? null) : null
+    return displayEntity(p.id, (p.sales_price as number | null) ?? null, split?.regular ?? [], split ? split.reference : ((p.sales_price as number | null) ?? null))
+  })
+  const offers = shopMode ? await getOffers(entities) : new Map()
+
+  const products = productList.map((p, i) => {
     const imgs    = (p.product_images as { url: string; is_primary: boolean; position: number }[]) ?? []
     const primary = imgs.find(i => i.is_primary) ?? imgs.sort((a, b) => a.position - b.position)[0]
     const vs      = variantsByProduct.get(p.id) ?? []
     const split   = vs.length ? splitOutlet(vs, (p.sales_price as number | null) ?? null) : null
+    const offer   = offers.get(offerKey(entities[i])) ?? null
     return {
       ...p,
       primary_image_url: primary?.url ?? null,
@@ -192,6 +202,7 @@ export async function GET(request: Request) {
       variant_count:     vs.length,
       display_price:     split ? split.reference : ((p.sales_price as number | null) ?? null),
       outlet_count:      split ? split.outlet.length : 0,
+      offer:             offer ? { price: offer.price, before: offer.before, end_date: offer.end_date } : null,
       product_images:    undefined,
     }
   })

@@ -11,17 +11,21 @@ type Product = {
   sales_price?: number | null
   display_price?: number | null   // normalpris (varianter med afvigende pris er outlet og tæller ikke)
   outlet_count?: number
+  offer?: { price: number; before: number; end_date: string } | null   // tilbud der opfylder reglerne (lib/shop/offers.ts)
   variant_count?: number
   categories?: string[]
   product_images?: { url: string; is_primary: boolean }[]
   primary_image_url?: string | null
 }
 
-// Som på kronborgmarinebaadudstyr.dk: "249,00 kr."
-function PriceDisplay({ price }: { price: number }) {
+const fmt = (n: number) => n.toLocaleString('da-DK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kr.'
+
+// Som på kronborgmarinebaadudstyr.dk: "249,00 kr." — ved tilbud med førpris (laveste pris de 30 dage før) overstreget foran
+function PriceDisplay({ price, before }: { price: number; before?: number }) {
   return (
     <span className="ls-prodcard-price-wrap">
-      {price.toLocaleString('da-DK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kr.
+      {before != null && <><del className="ls-price-before"><span className="sr-only">Førpris </span>{fmt(before)}</del>{' '}</>}
+      <span className={before != null ? 'ls-price-offer' : undefined}>{before != null && <span className="sr-only">Tilbudspris </span>}{fmt(price)}</span>
     </span>
   )
 }
@@ -35,7 +39,8 @@ export function ProductCard({ product: p }: { product: Product }) {
     ?? p.product_images?.[0]?.url
 
   const hasVariants = (p.variant_count ?? 0) > 0
-  const displayPrice = p.display_price ?? p.sales_price
+  const offer = p.offer ?? null
+  const displayPrice = offer?.price ?? p.display_price ?? p.sales_price
 
   function handleAdd(e: React.MouseEvent) {
     e.preventDefault()
@@ -43,7 +48,7 @@ export function ProductCard({ product: p }: { product: Product }) {
     add({
       id:    p.id,
       name:  p.name,
-      price: p.sales_price ?? 0,
+      price: offer?.price ?? p.sales_price ?? 0,
       image: img,
       sku:   p.id,
     })
@@ -60,14 +65,16 @@ export function ProductCard({ product: p }: { product: Product }) {
         ) : (
           <span className="placeholder">⚓</span>
         )}
-        {(p.outlet_count ?? 0) > 0 && <span className="ls-prodcard-badge" title="Enkelte udgaver sælges til outlet-pris">Outlet</span>}
+        {offer
+          ? <span className="ls-prodcard-badge">Tilbud</span>
+          : (p.outlet_count ?? 0) > 0 && <span className="ls-prodcard-badge" title="Enkelte udgaver sælges til outlet-pris">Outlet</span>}
       </div>
       <div className="ls-prodcard-body">
         {p.brand && <div className="ls-prodcard-brand">{p.brand}</div>}
         <div className="ls-prodcard-name">{p.name}</div>
         <div className="ls-prodcard-price">
           {displayPrice
-            ? <PriceDisplay price={displayPrice} />
+            ? <PriceDisplay price={displayPrice} before={offer?.before} />
             : <span className="ls-prodcard-price-unknown">Pris ukendt</span>}
         </div>
         <button

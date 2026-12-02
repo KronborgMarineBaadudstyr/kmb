@@ -13,6 +13,7 @@ import { getAttrOrder } from '@/lib/shop/variant-order'
 import { sortVariantsByAttributes } from '@/lib/variant-attributes'
 import { splitOutlet, attrLabel } from '@/lib/shop/variant-pricing'
 import { getPriceSeries } from '@/lib/shop/price-history'
+import { getOffers, offerKey, type OfferEntity } from '@/lib/shop/offers'
 import { PriceChart } from './_price-chart'
 
 export const dynamic = 'force-dynamic'
@@ -138,6 +139,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   function fmtPrice(n: number) {
     return n.toLocaleString('da-DK', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' kr'
   }
+  const fmtDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('da-DK', { day: 'numeric', month: 'long', year: 'numeric' })
 
   const specs: [string, string][] = []
   if (p.ean)              specs.push(['EAN', p.ean])
@@ -161,6 +163,18 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
     outletVariant ? { variantId: outletVariant.id, current: outletVariant.sales_price }
     : p.sales_price != null || !hasVariants ? { variantId: null, current: p.sales_price ?? null }
     : { variantId: regular.find(v => v.sales_price === reference)?.id ?? regular[0]?.id ?? null, current: reference }
+
+  // Tilbud der opfylder reglerne for prismarkedsføring: varen selv / outlet-varianten, eller hver almindelig variant
+  const offerEntities: OfferEntity[] = hasVariants
+    ? regular.map(v => ({ productId: p.id, variantId: v.id, normal: v.sales_price ?? p.sales_price ?? null, ownPrice: v.sales_price != null }))
+    : [{ productId: p.id, variantId: outletVariant?.id ?? null, normal: shownPrice ?? null }]
+  const offers = await getOffers(offerEntities)
+  const offer = hasVariants ? null : offers.get(offerKey(offerEntities[0])) ?? null
+  const variantOffers = Object.fromEntries(offerEntities.flatMap(e => {
+    const o = offers.get(offerKey(e)); return o && e.variantId ? [[e.variantId, { price: o.price, before: o.before }]] : []
+  }))
+  const variantOfferEnd = hasVariants ? [...offers.values()].map(o => o.end_date).sort()[0] ?? null : null
+  const sellPrice = offer?.price ?? shownPrice
 
   return (
     <>
@@ -197,7 +211,23 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
             </p>
           )}
 
-          {!hasVariants && (
+          {!hasVariants && offer && (
+            <div className="ls-offer-box">
+              <span className="ls-offer-tag">Tilbud</span>
+              <div className="ls-pdp-price">
+                <span><span className="sr-only">Tilbudspris </span>{fmtPrice(offer.price)}</span>
+                <del className="ls-price-before"><span className="sr-only">Førpris </span>{fmtPrice(offer.before)}</del>
+              </div>
+              <div className="ls-offer-meta">Spar <strong>{fmtPrice(offer.save)}</strong> · Tilbud t.o.m. {fmtDate(offer.end_date)} · Førpris er den laveste pris de 30 dage før tilbuddet</div>
+            </div>
+          )}
+          {hasVariants && variantOfferEnd && (
+            <div className="ls-offer-box">
+              <span className="ls-offer-tag">Tilbud</span>
+              <div className="ls-offer-meta">Udvalgte udgaver er på tilbud t.o.m. {fmtDate(variantOfferEnd)} — vælg udgave for at se prisen. Førpris er den laveste pris de 30 dage før tilbuddet</div>
+            </div>
+          )}
+          {!hasVariants && !offer && (
             shownPrice
               ? <div className="ls-pdp-price">{fmtPrice(shownPrice)}</div>
               : <div className="ls-pdp-price" style={{ fontSize: 16, color: 'var(--ink-3)' }}>Kontakt for pris</div>
@@ -218,17 +248,18 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
                 basePrice={reference}
                 image={primaryImage}
                 attrOrder={attrOrder}
+                offers={variantOffers}
               />
             : <AddToCartBtn
                 product={{
                   id:    outletVariant ? `${p.id}__${outletVariant.id}` : p.id,   // produktId__variantId → ordren får variantens pris
                   name:  outletVariant ? `${title} (Outlet)` : p.name,
-                  price: shownPrice ?? 0, image: primaryImage,
+                  price: sellPrice ?? 0, image: primaryImage,
                 }}
               />
           }
 
-          <WishlistBtn name={title} price={shownPrice} image={primaryImage} />
+          <WishlistBtn name={title} price={sellPrice} image={primaryImage} />
 
           {p.description && (
             <div className="ls-pdp-desc" style={{ marginTop: 8 }}

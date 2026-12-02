@@ -30,6 +30,7 @@ const navEntries: NavEntry[] = [
 
   { href: '/admin/products',         label: 'Produkter',           icon: '📦' },
   { href: '/admin/pricing',          label: 'Prissætning',         icon: '💰' },
+  { href: '/admin/tilbud',           label: 'Tilbud i shoppen',    icon: '🏷' },
   { href: '/admin/inventory',        label: 'Lagerbeholdning',     icon: '📊' },
   { href: '/admin/purchasing',       label: 'Indkøb',              icon: '🚚' },
   { href: '/admin/bundles',          label: 'Bundler & Kampagner', icon: '🏷️' },
