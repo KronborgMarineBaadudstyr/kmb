@@ -29,8 +29,8 @@ export function AddToCartBtn({ product }: Props) {
       </div>
       <button
         onClick={handleAdd}
-        className="ls-btn-primary"
-        style={{ flex: 1, justifyContent: 'center', background: added ? 'var(--stock)' : undefined }}
+        className={`ls-btn-primary${added ? ' is-done' : ''}`}
+        style={{ flex: 1 }}
       >
         {added ? '✓ Lagt i kurv' : product.price > 0 ? `Læg i kurv · ${fmtPrice(product.price * qty)}` : 'Læg i kurv'}
       </button>

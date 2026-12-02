@@ -103,7 +103,7 @@ export default async function HomePage() {
 
       {/* Newest */}
       {newest.length > 0 && (
-        <>
+        <section className="ls-section ls-section--mist" style={{ marginTop: 48 }}>
           <div className="ls-section-header">
             <h2>Nyeste produkter</h2>
             <Link href="/kategorier">Se alle</Link>
@@ -113,13 +113,13 @@ export default async function HomePage() {
               <ProductCard key={p.id} product={p as any} />
             ))}
           </div>
-        </>
+        </section>
       )}
 
       {/* Priced / affordable */}
       {priced.length > 0 && (
         <>
-          <div className="ls-section-header" style={{ marginTop: 8 }}>
+          <div className="ls-section-header">
             <h2>Populære produkter</h2>
             <Link href="/soeg">Udforsk</Link>
           </div>
@@ -131,7 +131,6 @@ export default async function HomePage() {
         </>
       )}
 
-      <div style={{ height: 48 }} />
     </>
   )
 }

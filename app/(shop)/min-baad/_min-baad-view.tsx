@@ -155,21 +155,20 @@ export function MinBaadView({ loggedIn, email: accountEmail, serverBoat, fromCon
             onChange={e => setProfile(p => ({ ...p, length: +e.target.value }))}
             style={{ width: '100%', accentColor: 'var(--navy)', marginTop: 6 }}
           />
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--ink-3)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--fs-small)', color: 'var(--ink-3)' }}>
             <span>16 fod</span><span>80 fod</span>
           </div>
         </div>
 
         <button
-          className="ls-btn-primary"
+          className={`ls-btn-primary${saved ? ' is-done' : ''}`}
           onClick={save}
           disabled={busy}
-          style={{ justifyContent: 'center', background: saved ? 'var(--stock)' : undefined }}
         >
           {saved ? '✓ Gemt' : busy ? 'Gemmer…' : loggedIn ? 'Gem på min profil' : 'Gem i denne browser'}
         </button>
         {loggedIn && profile.synced && (
-          <p style={{ margin: 0, fontSize: 12, color: 'var(--ink-3)', textAlign: 'center' }}>Gemt på din profil{accountEmail ? ` (${accountEmail})` : ''}</p>
+          <p style={{ margin: 0, fontSize: 'var(--fs-small)', color: 'var(--ink-3)', textAlign: 'center' }}>Gemt på din profil{accountEmail ? ` (${accountEmail})` : ''}</p>
         )}
       </div>
 
@@ -182,7 +181,7 @@ export function MinBaadView({ loggedIn, email: accountEmail, serverBoat, fromCon
         ) : (
           <form onSubmit={saveWithEmail} style={{ marginTop: 16, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 'var(--r-lg)', padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <strong style={{ fontSize: 15 }}>Gem båden på din profil</strong>
-            <span style={{ fontSize: 13, color: 'var(--ink-2)' }}>
+            <span style={{ fontSize: 'var(--fs-small)', color: 'var(--ink-2)' }}>
               Så husker vi den på alle dine enheder og kan minde dig om service og udskiftning. Det kræver kun din e-mail — vi sender et link, du klikker på.
             </span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -198,14 +197,14 @@ export function MinBaadView({ loggedIn, email: accountEmail, serverBoat, fromCon
       <div style={{ marginTop: 24, background: 'var(--paper)', borderRadius: 'var(--r-lg)', padding: '20px 20px', border: '1px dashed var(--line)' }}>
         <div style={{ fontSize: 22, marginBottom: 8 }}>🔧</div>
         <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>Vedligeholdelsesplan</div>
-        <div style={{ fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.5 }}>
+        <div style={{ fontSize: 'var(--fs-small)', color: 'var(--ink-3)', lineHeight: 1.5 }}>
           Baseret på din båd og tidligere køb vil vi her vise hvilke serviceintervaller der nærmer sig —
           redningsveste, bundmaling, impeller m.m. Kommer snart.
         </div>
       </div>
 
       <div style={{ marginTop: 16, textAlign: 'center' }}>
-        <Link href={profile.type === 'sail' ? '/sejlbaad' : profile.type === 'motor' ? '/motorbaad' : '/kategorier'} style={{ fontSize: 13, color: 'var(--navy-700)' }}>
+        <Link href={profile.type === 'sail' ? '/sejlbaad' : profile.type === 'motor' ? '/motorbaad' : '/kategorier'} style={{ fontSize: 'var(--fs-small)', color: 'var(--navy-700)' }}>
           Se produkter til din {boatLabel.toLowerCase()} →
         </Link>
       </div>
