@@ -12,6 +12,8 @@ import { slugify } from '@/lib/shop/categories'
 import { getAttrOrder } from '@/lib/shop/variant-order'
 import { sortVariantsByAttributes } from '@/lib/variant-attributes'
 import { splitOutlet, attrLabel } from '@/lib/shop/variant-pricing'
+import { getPriceSeries } from '@/lib/shop/price-history'
+import { PriceChart } from './_price-chart'
 
 export const dynamic = 'force-dynamic'
 
@@ -73,6 +75,12 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
 }
 
 // "Flere i …" streames ind efter selve produktet, så siden ikke venter på det
+// Prisudvikling (streames ind, så siden ikke venter på historikken)
+async function PriceHistory({ productId, variantId, current }: { productId: string; variantId: string | null; current: number | null }) {
+  const series = await getPriceSeries(productId, variantId, current)
+  return series ? <PriceChart series={series} /> : null
+}
+
 async function RelatedProducts({ id, category }: { id: string; category: string }) {
   const { data } = await createServiceClient()
     .from('products')
@@ -148,6 +156,11 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const hasVariants = !outletVariant && (regular.length > 0 || outlet.length > 0)
   const title = outletVariant ? `${p.name} ${attrLabel(outletVariant.attributes)}`.trim() : p.name
   const shownPrice = outletVariant ? outletVariant.sales_price : (hasVariants ? null : (p.sales_price ?? reference))
+  // Prisudviklingen følger den pris kunden ser: outlet-varianten, produktets egen pris, ellers en variant med normalprisen
+  const historyFor: { variantId: string | null; current: number | null } =
+    outletVariant ? { variantId: outletVariant.id, current: outletVariant.sales_price }
+    : p.sales_price != null || !hasVariants ? { variantId: null, current: p.sales_price ?? null }
+    : { variantId: regular.find(v => v.sales_price === reference)?.id ?? regular[0]?.id ?? null, current: reference }
 
   return (
     <>
@@ -235,6 +248,11 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
             </div>
           )}
 
+          {(historyFor.current ?? 0) > 0 && (
+            <Suspense fallback={null}>
+              <PriceHistory productId={p.id} variantId={historyFor.variantId} current={historyFor.current} />
+            </Suspense>
+          )}
         </div>
       </div>
 
