@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { assignProductCategory } from '@/lib/standard-categories'
-import { type DBCategory, assignFromDB } from '@/lib/db-categories'
+import { type DBCategory } from '@/lib/db-categories'
+import { loadCategoryContext, suggestCategory, toCategoriesArray } from '@/lib/category-suggest'
 import { shouldAutoPublish } from '@/lib/bulk-product-creator'
 
 const MATCH_THRESHOLD = 0.85
@@ -71,6 +71,9 @@ export async function processAutoStage(
   let totalMatched = 0
   let totalCreated = 0
   let totalSkipped = 0
+  // Kategorier kun fra vores træ (lært regel / nøgleord / varetype) — aldrig leverandørens (lib/category-suggest.ts)
+  const catCtx = await loadCategoryContext(supabase)
+  if (dbCategories?.length) catCtx.tree = dbCategories
 
   for (let batch = 0; batch < MAX_BATCHES; batch++) {
     const offset = batch * BATCH_SIZE
@@ -221,15 +224,15 @@ export async function processAutoStage(
       const productRows = unmatchedRows.map((r, idx) => {
         const raw      = r.raw_data
         const name     = r.normalized_name?.trim() || ''
-        const assigned = dbCategories ? assignFromDB(name, dbCategories) : assignProductCategory(name)
-        const cats     = [assigned.category, assigned.subcategory].filter((c): c is string => !!c)
+        const sug      = suggestCategory(name, [r], catCtx)
+        const cats     = toCategoriesArray(sug)
 
         return {
           internal_sku:      generateSku(),
           name:              name || `Produkt ${idx + 1}`,
           ean:               r.normalized_ean ?? null,
           manufacturer_sku:  typeof raw.manufacturer_sku === 'string' && raw.manufacturer_sku ? raw.manufacturer_sku : null,
-          status:            shouldAutoPublish(raw, 'single') ? 'published' : 'draft',
+          status:            cats.length && shouldAutoPublish(raw, 'single') ? 'published' : 'draft',
           description:       typeof raw.description === 'string' ? raw.description : null,
           short_description: typeof raw.short_description === 'string' ? raw.short_description : null,
           brand:             typeof raw.brand === 'string' ? raw.brand : null,
@@ -238,8 +241,8 @@ export async function processAutoStage(
           length:            typeof raw.length === 'number' && isFinite(raw.length) ? raw.length : null,
           width:             typeof raw.width  === 'number' && isFinite(raw.width)  ? raw.width  : null,
           height:            typeof raw.height === 'number' && isFinite(raw.height) ? raw.height : null,
-          categories:        cats.length > 0 ? cats : (Array.isArray(raw.categories) ? raw.categories as string[] : []),
-          boat_type:         assigned.boatType,
+          categories:        cats,
+          boat_type:         catCtx.tree.find(c => c.name === sug?.category)?.boat_types ?? ['sejlbåd', 'motorbåd'],
         }
       })
 

@@ -1,4 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
+import { loadCategoryContext, suggestCategory, toCategoriesArray } from '@/lib/category-suggest'
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/api-admin'
 
@@ -160,7 +161,9 @@ export async function POST(
 
   // ── Opret nyt produkt (kladde) ──
   if (action === 'new_product') {
-    const categories = (raw.categories as string[]) ?? []
+    // Kun vores kategoritræ (lært regel / nøgleord / varetype) — aldrig leverandørens egne kategorier
+    const categories = toCategoriesArray(suggestCategory(String(row.normalized_name ?? ''),
+      [{ supplier_id: String(row.supplier_id), raw_data: raw as Record<string, unknown> }], await loadCategoryContext(supabase)))
 
     // Unik intern SKU baseret på staging-rækkens UUID-prefix
     const internalSku = `DRAFT-${id.slice(0, 8).toUpperCase()}`
