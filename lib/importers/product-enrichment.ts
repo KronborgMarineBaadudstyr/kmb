@@ -95,15 +95,33 @@ export async function applyDescriptionsToProduct(
 
 // ── Kategorier ───────────────────────────────────────────────────────────────
 
+// Navnene i vores kategoritræ (kategorier + underkategorier) — hentes én gang pr. kørsel (5 min cache)
+let treeCache: { at: number; names: Promise<Set<string>> } | null = null
+function ourCategoryNames(supabase: Supabase): Promise<Set<string>> {
+  if (!treeCache || Date.now() - treeCache.at > 5 * 60_000) {
+    treeCache = { at: Date.now(), names: Promise.resolve(supabase.from('categories').select('name, subcategories').eq('active', true)).then(({ data }) => {
+      const names = new Set<string>()
+      for (const c of (data ?? []) as { name: string; subcategories: { name: string }[] | null }[]) {
+        names.add(c.name); for (const sc of c.subcategories ?? []) if (sc?.name) names.add(sc.name)
+      }
+      return names
+    }) }
+  }
+  return treeCache.names
+}
+
 /**
  * Tilføjer nye kategorier til produktet (additivt — fjerner aldrig eksisterende).
+ * Kun navne fra VORES kategoritræ — leverandørens egne kategorier (fx Engholms "Ankring, Rig & Dæksudstyr")
+ * kom før med ind på produkterne ved hver import og rodede strukturen til. Placering sker i Saml ens varer.
  */
 export async function applyCategoriesToProduct(
   productId:  string,
   categories: string[],
   supabase:   Supabase,
 ): Promise<void> {
-  const newCats = categories.map(c => c.trim()).filter(Boolean)
+  const ours = await ourCategoryNames(supabase)
+  const newCats = categories.map(c => c.trim()).filter(c => c && ours.has(c))
   if (newCats.length === 0) return
 
   const { data: current } = await supabase

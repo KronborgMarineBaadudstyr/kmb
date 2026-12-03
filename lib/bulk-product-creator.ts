@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { assignProductCategory } from '@/lib/standard-categories'
-import { type DBCategory, assignFromDB } from '@/lib/db-categories'
+import { type DBCategory } from '@/lib/db-categories'
+import { loadCategoryContext, suggestCategory, toCategoriesArray } from '@/lib/category-suggest'
 
 type RawData = Record<string, unknown>
 
@@ -14,22 +14,6 @@ export function shouldAutoPublish(raw: RawData, matchMethod?: string | null): bo
   const hasDescription = typeof raw.description === 'string' && (raw.description as string).trim().length > 10
   const goodMatch      = !matchMethod || AUTO_PUBLISH_METHODS.has(matchMethod)
   return hasPrice && hasImage && hasDescription && goodMatch
-}
-
-type ProductType = {
-  id:              string
-  keywords:        string[] | null
-  our_category:    string | null
-  our_subcategory: string | null
-}
-
-function findProductType(name: string, types: ProductType[]): ProductType | null {
-  const lower = name.toLowerCase()
-  for (const pt of types) {
-    const keywords = pt.keywords ?? []
-    if (keywords.some(kw => kw && lower.includes(kw.toLowerCase()))) return pt
-  }
-  return null
 }
 
 type StagingRow = {
@@ -51,6 +35,8 @@ type GroupRow = {
   match_method:       string | null
   create_as?:         'same' | 'variants' | null                 // migration 064 — admins valg
   member_attributes?: Record<string, VariantAttr[]> | null       // egenskaber pr. staging-række
+  category?:          string | null                              // migration 075 — admins kategorivalg
+  subcategory?:       string | null
 }
 
 // ── Variant methods — these create product_variants instead of flat product_suppliers ──
@@ -143,11 +129,9 @@ export async function bulkCreateProductsFromGroups(
   dbCategories?: DBCategory[],
 ): Promise<{ created: number; skipped: number; remaining: number }> {
 
-  // 0. Load product types for category matching
-  const { data: ptData } = await supabase
-    .from('product_types')
-    .select('id, keywords, our_category, our_subcategory')
-  const productTypes = (ptData ?? []) as ProductType[]
+  // 0. Kategorier: kun vores træ — valgt på kortet, lært regel, nøgleord eller varetype (lib/category-suggest.ts)
+  const catCtx = await loadCategoryContext(supabase)
+  if (dbCategories?.length) catCtx.tree = dbCategories
 
   // 1. Load confirmed groups (including match_method for variant detection).
   //    create_as/member_attributes findes først efter migration 064 — ellers hentes uden.
@@ -157,7 +141,10 @@ export async function bulkCreateProductsFromGroups(
     .eq('status', 'confirmed')
     .is('product_id', null)
     .limit(limit)
-  let { data: groupData, error: gErr } = await loadGroups('id, suggested_name, suggested_ean, match_method, create_as, member_attributes')
+  let { data: groupData, error: gErr } = await loadGroups('id, suggested_name, suggested_ean, match_method, create_as, member_attributes, category, subcategory')
+  if (gErr && (gErr.code === '42703' || /category/.test(gErr.message))) {
+    ;({ data: groupData, error: gErr } = await loadGroups('id, suggested_name, suggested_ean, match_method, create_as, member_attributes'))
+  }
   if (gErr && (gErr.code === '42703' || /create_as|member_attributes/.test(gErr.message))) {
     ;({ data: groupData, error: gErr } = await loadGroups('id, suggested_name, suggested_ean, match_method'))
   }
@@ -210,16 +197,10 @@ export async function bulkCreateProductsFromGroups(
     const primary = [...members].sort((a, b) => completenessScore(b.raw_data) - completenessScore(a.raw_data))[0]
     const raw     = primary.raw_data
 
-    const assigned = dbCategories
-      ? assignFromDB(name, dbCategories)
-      : assignProductCategory(name)
-    const matchedType = assigned.category ? null : findProductType(name, productTypes)
-    const categories: string[] = assigned.category
-      ? [assigned.category, assigned.subcategory].filter((c): c is string => !!c)
-      : matchedType
-        ? [matchedType.our_category, matchedType.our_subcategory].filter((c): c is string => !!c)
-        : (Array.isArray(raw.categories) ? (raw.categories as string[]) : [])
-    const boatType: string[] = assigned.boatType
+    // Aldrig leverandørens egne kategorier — uden forslag oprettes varen uden kategori (vises i oprydningslisten)
+    const suggestion = suggestCategory(name, members, catCtx, { category: group.category ?? undefined, subcategory: group.subcategory ?? null })
+    const categories: string[] = toCategoriesArray(suggestion)
+    const boatType: string[] = catCtx.tree.find(c => c.name === suggestion?.category)?.boat_types ?? ['sejlbåd', 'motorbåd']
 
     prepared.push({
       groupId:   group.id,
@@ -231,7 +212,7 @@ export async function bulkCreateProductsFromGroups(
         name,
         ean:               isVariant ? null : (group.suggested_ean ?? primary.normalized_ean ?? null),
         manufacturer_sku:  typeof raw.manufacturer_sku === 'string' && raw.manufacturer_sku ? raw.manufacturer_sku : null,
-        status:            shouldAutoPublish(raw, group.match_method) ? 'published' : 'draft',
+        status:            categories.length && shouldAutoPublish(raw, group.match_method) ? 'published' : 'draft',
         description:       typeof raw.description       === 'string' ? raw.description       : null,
         short_description: typeof raw.short_description === 'string' ? raw.short_description : null,
         brand:             typeof raw.brand             === 'string' ? raw.brand             : null,

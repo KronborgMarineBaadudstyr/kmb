@@ -1,6 +1,8 @@
 import { createServiceClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/api-admin'
+import { getCurrentAdmin } from '@/lib/admin-auth'
+import { learnCategory, loadCategoryContext, validChoice } from '@/lib/category-suggest'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,6 +24,8 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     member_ids?:            string[]  // kun disse staging-rækker forbliver i gruppen; resten frigøres
     create_as?:             'same' | 'variants' | null      // migration 064
     member_attributes?:     Record<string, { name: string; value: string }[]> | null
+    category?:              string | null    // migration 075 — vores kategori (valgt på kortet)
+    subcategory?:           string | null
   }
 
   const allowed = ['pending_review', 'confirmed', 'rejected', 'product_created']
@@ -48,6 +52,20 @@ export async function PATCH(request: Request, { params }: RouteParams) {
   }
 
   const supabase = createServiceClient()
+
+  // Kategori: kun fra vores træ. Valget gemmes også som regel for leverandørkategorierne (næste import rammer bedre)
+  let learned: { category: string; subcategory: string | null } | null = null
+  if (body.category !== undefined) {
+    if (body.category === null) { update.category = null; update.subcategory = null }
+    else {
+      const ctx = await loadCategoryContext(supabase)
+      const ok = validChoice(ctx.tree, body.category, body.subcategory ?? null)
+      if (!ok) return NextResponse.json({ error: 'Kategorien findes ikke i jeres kategoritræ' }, { status: 400 })
+      update.category = ok.category; update.subcategory = ok.subcategory
+      learned = ok
+    }
+  }
+
   const { data, error } = await supabase
     .from('staging_match_groups')
     .update(update)
@@ -56,6 +74,9 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     .single()
 
   if (error) {
+    if ((error.code === '42703' || error.code === 'PGRST204') && 'category' in update) {
+      return NextResponse.json({ error: 'Kør migration 075 i Supabase for at gemme kategorier' }, { status: 503 })
+    }
     if ((error.code === '42703' || error.code === 'PGRST204') && ('create_as' in update || 'member_attributes' in update)) {
       return NextResponse.json({ error: 'Kør migration 064 i Supabase for at gemme varianter' }, { status: 503 })
     }
@@ -83,6 +104,13 @@ export async function PATCH(request: Request, { params }: RouteParams) {
     }
   }
 
+  let learnedRules = 0
+  if (learned) {
+    const { data: ms } = await supabase.from('supplier_product_staging').select('supplier_id, raw_data').eq('match_group_id', id)
+    const admin = await getCurrentAdmin()
+    learnedRules = await learnCategory(supabase, (ms ?? []) as { supplier_id: string; raw_data: Record<string, unknown> | null }[], learned, admin?.email ?? null)
+  }
+
   // Skriv fejl-EAN ekskluderinger hvis angivet (typisk ved afvisning)
   if (
     body.status === 'rejected' &&
@@ -100,7 +128,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
       .upsert(exclusions, { onConflict: 'supplier_id,ean', ignoreDuplicates: true })
   }
 
-  return NextResponse.json({ ok: true, data })
+  return NextResponse.json({ ok: true, data, learned_rules: learnedRules })
 }
 
 // Validerer { stagingId: [{name, value}] } — trimmer, dropper tomme værdier og varer der ikke længere er i gruppen

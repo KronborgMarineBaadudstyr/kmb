@@ -1,6 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/api-admin'
+import { loadCategoryContext, suggestCategory, supplierCategoryKey } from '@/lib/category-suggest'
 
 export const dynamic = 'force-dynamic'
 
@@ -46,6 +47,7 @@ export async function GET(request: Request) {
   }
 
   const groupIds = groups.map((g: { id: string }) => g.id)
+  const catCtx = await loadCategoryContext(supabase)
 
   // Fetch staging members for these groups (with supplier name)
   const { data: members, error: mErr } = await supabase
@@ -110,12 +112,22 @@ export async function GET(request: Request) {
     notes: string | null
     created_at: string
     updated_at: string
-  }>).map(g => ({
-    ...g,
-    members: membersByGroup.get(g.id) ?? [],
-  }))
+  }>).map(g => {
+    const ms = (membersByGroup.get(g.id) ?? []) as unknown as { supplier_id: string; normalized_name: string; raw_data: Record<string, unknown> | null }[]
+    const gg = g as typeof g & { category?: string | null; subcategory?: string | null }
+    const name = g.suggested_name || ms[0]?.normalized_name || ''
+    // Kategori fra vores træ: valgt / lært / nøgleord / varetype — aldrig leverandørens (lib/category-suggest.ts)
+    const category_suggestion = suggestCategory(name, ms, catCtx, gg.category ? { category: gg.category, subcategory: gg.subcategory ?? null } : null)
+    return {
+      ...g,
+      members: ms,
+      category_suggestion,
+      supplier_categories: [...new Set(ms.map(m => supplierCategoryKey(m.raw_data)).filter((x): x is string => !!x))],
+    }
+  })
 
   return NextResponse.json({
+    category_tree: catCtx.tree.map(c => ({ name: c.name, subcategories: (c.subcategories ?? []).map(sc => sc.name) })),
     data:        enriched,
     total:       count ?? 0,
     page,

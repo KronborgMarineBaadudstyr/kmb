@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { classifyWord, canonicalValue, type VariantAttributeDef } from '@/lib/variant-attributes'
 import Link from 'next/link'
 import { ImportFlow } from '../_import-flow'
+import { planPreview } from '@/lib/match-preview'
+import { ShopPreview, PreviewSummary } from './_shop-preview'
 
 // ── Types ──
 
@@ -37,11 +39,17 @@ type MatchGroup = {
   members:          MatchMember[]
   create_as?:         'same' | 'variants' | null                  // migration 064
   member_attributes?: Record<string, VariantAttr[]> | null
+  // Kategori i vores træ (lib/category-suggest.ts) — valgt / lært / nøgleord / varetype, aldrig leverandørens
+  category_suggestion?: { category: string; subcategory: string | null; source: 'valgt' | 'lært' | 'nøgleord' | 'varetype'; detail?: string } | null
+  supplier_categories?: string[]
 }
+
+type CategoryNode = { name: string; subcategories: string[] }
 
 type GroupPatch = {
   suggested_name?: string; status?: string; bad_ean_supplier_ids?: string[]; member_ids?: string[]
   create_as?: 'same' | 'variants'; member_attributes?: Record<string, VariantAttr[]>
+  category?: string | null; subcategory?: string | null
 }
 
 type Stats = {
@@ -286,15 +294,65 @@ const TABS: { key: TabKey; label: string; status?: string; method?: string; conf
 ]
 
 // ── Group Card ──
+// Placering i shoppen: kun vores kategoritræ. Admins valg gemmes på gruppen og som regel for leverandørkategorien,
+// så næste import placerer varer fra samme leverandørkategori af sig selv.
+const SOURCE_LABEL: Record<string, { text: string; cls: string }> = {
+  valgt:    { text: 'Dit valg',                       cls: 'bg-green-50 text-green-700 border-green-200' },
+  lært:     { text: 'Lært fra tidligere valg',        cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  nøgleord: { text: 'Forslag ud fra nøgleord',        cls: 'bg-gray-50 text-gray-600 border-gray-200' },
+  varetype: { text: 'Forslag ud fra varetype',        cls: 'bg-gray-50 text-gray-600 border-gray-200' },
+}
+function CategoryField({ tree, cat, sub, onChange, suggestion, supplierCats }: {
+  tree: CategoryNode[]; cat: string; sub: string; onChange: (cat: string, sub: string) => void
+  suggestion: MatchGroup['category_suggestion']; supplierCats: string[]
+}) {
+  const node = tree.find(c => c.name === cat)
+  const changed = !!cat && (cat !== suggestion?.category || (sub || null) !== (suggestion?.subcategory ?? null))
+  const label = changed ? SOURCE_LABEL.valgt : suggestion ? SOURCE_LABEL[suggestion.source] : null
+  return (
+    <div className={`mt-3 rounded-lg border px-3 py-2 ${cat ? 'border-gray-200 bg-white' : 'border-amber-300 bg-amber-50'}`}>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="font-medium text-gray-700">Placering i shoppen</span>
+        <select value={cat} onChange={e => onChange(e.target.value, '')}
+          className="px-2 py-1 border border-gray-300 rounded text-xs bg-white">
+          <option value="">— Vælg kategori —</option>
+          {tree.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
+        </select>
+        {node && node.subcategories.length > 0 && (
+          <select value={sub} onChange={e => onChange(cat, e.target.value)}
+            className="px-2 py-1 border border-gray-300 rounded text-xs bg-white">
+            <option value="">(ingen underkategori)</option>
+            {node.subcategories.map(sc => <option key={sc} value={sc}>{sc}</option>)}
+          </select>
+        )}
+        {label && <span className={`px-1.5 py-0.5 rounded border ${label.cls}`}>{label.text}</span>}
+        {!cat && <span className="text-amber-800">Vælg en kategori — leverandørens egen bruges ikke</span>}
+      </div>
+      {suggestion?.source === 'lært' && !changed && suggestion.detail && (
+        <p className="text-[11px] text-gray-500 mt-1">Leverandørkategorien &quot;{suggestion.detail}&quot; er tidligere placeret her.</p>
+      )}
+      {supplierCats.length > 0 && (
+        <p className="text-[11px] text-gray-400 mt-1">
+          Leverandørens kategori: {supplierCats.join(' · ')} — dit valg huskes for den, så næste import placerer af sig selv.
+        </p>
+      )}
+    </div>
+  )
+}
+
 function GroupCard({
   group,
   onUpdate,
   attrDefs,
+  categoryTree,
 }: {
   group:    MatchGroup
   onUpdate: (id: string, patch: GroupPatch) => Promise<string | null>
   attrDefs: VariantAttributeDef[]     // fælles variant-egenskaber (Sortiment)
+  categoryTree: CategoryNode[]
 }) {
+  const [cat, setCat] = useState(group.category_suggestion?.category ?? '')
+  const [sub, setSub] = useState(group.category_suggestion?.subcategory ?? '')
   const [editName,        setEditName]        = useState(() => {
     // Variant-grupper: start med det fælles navn (uden størrelse/farve), hvis forslaget bare er én af varernes navne
     const variantDefault = group.create_as === 'variants' || (!group.create_as && (group.match_method === 'variant' || group.match_method === 'parent_sku'))
@@ -337,12 +395,22 @@ function GroupCard({
   const sameSupplierDupes = selectedMembers.some((m, i) =>
     selectedMembers.some((o, j) => j > i && o.supplier_id === m.supplier_id && attrKey(o.id) === attrKey(m.id)))
 
+  // Forhåndsvisning af produktet i shoppen ud fra kortets aktuelle valg (lib/match-preview.ts)
+  const [showPreview, setShowPreview] = useState(false)
+  const preview = useMemo(() => planPreview({
+    members: selectedMembers.map(m => ({ id: m.id, supplier_id: m.supplier_id, supplierName: m.suppliers?.name ?? '', normalized_name: m.normalized_name, normalized_ean: m.normalized_ean, raw_data: m.raw_data ?? {} })),
+    name: editName, mode: group.members.length > 1 ? mode : 'same', attrsOf: memberAttrs,
+    category: cat || null, subcategory: sub || null,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [selectedMembers.map(m => m.id).join(), editName, mode, attrNames, attrValues, cat, sub])
+
   const conf     = CONFIDENCE_LABELS[group.match_confidence] ?? CONFIDENCE_LABELS.low
   const isSingle = group.match_method === 'single'
   const isEan    = group.match_method === 'ean'
 
   async function handleConfirm() {
     if (selectedIds.size === 0) { setMsg('Vælg mindst ét produkt'); return }
+    if (!cat) { setMsg('Vælg hvor varen skal ligge i shoppen (kategori)'); return }
     if (mode === 'variants') {
       if (!editName.trim()) { setMsg('Skriv produktnavnet (fælles for alle varianter)'); return }
       if (missingAttrs.length > 0) { setMsg('Udfyld mindst én egenskab for hver variant'); return }
@@ -357,6 +425,7 @@ function GroupCard({
       member_attributes: mode === 'variants'
         ? Object.fromEntries(selectedMembers.map(m => [m.id, memberAttrs(m.id)]))
         : undefined,
+      category: cat, subcategory: sub || null,
     })
     if (err) { setMsg(`Fejl: ${err}`); setLoading(false); return }
     setMsg(mode === 'variants' ? `Bekræftet — oprettes som ét produkt med ${variantCount} varianter` : 'Bekræftet')
@@ -754,12 +823,25 @@ function GroupCard({
               </div>
             )}
 
+            {!isActioned && !rejectMode && (
+              <CategoryField tree={categoryTree} cat={cat} sub={sub}
+                onChange={(c, s2) => { setCat(c); setSub(s2) }}
+                suggestion={group.category_suggestion} supplierCats={group.supplier_categories ?? []} />
+            )}
+            {!isActioned && !rejectMode && selectedMembers.length > 0 && (
+              <>
+                <PreviewSummary p={preview} open={showPreview} onToggle={() => setShowPreview(v => !v)} />
+                {showPreview && <ShopPreview p={preview} />}
+              </>
+            )}
+
             {/* Action buttons */}
             {!isActioned && !rejectMode && (
               <div className="flex gap-2 mt-3 flex-wrap">
                 <button
                   onClick={handleConfirm}
-                  disabled={loading}
+                  disabled={loading || !cat}
+                  title={!cat ? 'Vælg kategori først' : undefined}
                   className="px-4 py-1.5 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-40"
                 >
                   {mode === 'variants' && group.members.length > 1
@@ -1106,6 +1188,7 @@ function PipelinePanel({ onDone }: { onDone: () => void }) {
 // ── Main Page ──
 export default function MatchingPage() {
   const [groups,     setGroups]     = useState<MatchGroup[]>([])
+  const [categoryTree, setCategoryTree] = useState<CategoryNode[]>([])
   const [stats,      setStats]      = useState<Stats | null>(null)
   const [total,      setTotal]      = useState(0)
   const [totalPages, setTotalPages] = useState(1)
@@ -1132,6 +1215,7 @@ export default function MatchingPage() {
     const res  = await fetch(`/api/matching/groups?${params}`)
     const json = await res.json()
     setGroups(json.data ?? [])
+    if (json.category_tree) setCategoryTree(json.category_tree)
     setTotal(json.total ?? 0)
     setTotalPages(json.total_pages ?? 1)
     if (json.stats) setStats(json.stats)
@@ -1265,6 +1349,7 @@ export default function MatchingPage() {
                 group={g}
                 onUpdate={handleUpdate}
                 attrDefs={attrDefs}
+                categoryTree={categoryTree}
               />
             ))}
           </div>

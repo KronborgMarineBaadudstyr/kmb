@@ -1,6 +1,6 @@
 import { createServiceClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
-import { assignProductCategory } from '@/lib/standard-categories'
+import { loadCategoryContext, suggestCategory, toCategoriesArray } from '@/lib/category-suggest'
 import { requireAdmin } from '@/lib/api-admin'
 
 export const dynamic = 'force-dynamic'
@@ -47,11 +47,11 @@ export async function POST(request: Request) {
   }
 
   // 2. Determine category from parent name
-  const assigned = assignProductCategory(parent_name.trim())
-  const categories: string[] = assigned.category
-    ? [assigned.category, assigned.subcategory].filter((c): c is string => !!c)
-    : []
-  const boatType: string[] = assigned.boatType
+  // Kun vores kategoritræ (lært regel / nøgleord / varetype) — aldrig leverandørens egne kategorier
+  const catCtx = await loadCategoryContext(supabase)
+  const sug = suggestCategory(parent_name.trim(), stagingRows as { supplier_id: string; raw_data: Record<string, unknown> | null }[], catCtx)
+  const categories: string[] = toCategoriesArray(sug)
+  const boatType: string[] = catCtx.tree.find(c => c.name === sug?.category)?.boat_types ?? ['sejlbåd', 'motorbåd']
 
   // Pick the staging row with the most complete raw_data to fill parent-level fields
   function completenessScore(raw: Record<string, unknown>): number {

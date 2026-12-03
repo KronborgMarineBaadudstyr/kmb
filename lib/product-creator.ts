@@ -1,4 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
+import { loadCategoryContext, suggestCategory, toCategoriesArray } from '@/lib/category-suggest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { extractVariantValues, type ProductType, type VariantAttribute } from '@/lib/variant-detector'
 
@@ -44,6 +45,16 @@ function completenessScore(raw: RawData): number {
     else if (typeof v === 'object') score++
   }
   return score
+}
+
+// Kategori fra vores træ (kortets valg → lært regel → nøgleord → varetype). Aldrig leverandørens kategorier.
+async function categoriesForGroup(db: SupabaseClient, groupId: string, name: string, rows: StagingMember[], fallbackType?: ProductType | null): Promise<string[]> {
+  const ctx = await loadCategoryContext(db)
+  const { data } = await db.from('staging_match_groups').select('category, subcategory').eq('id', groupId).maybeSingle()
+  const chosen = data as { category?: string | null; subcategory?: string | null } | null
+  const s = suggestCategory(name, rows, ctx, chosen?.category ? { category: chosen.category, subcategory: chosen.subcategory ?? null } : null)
+  if (s) return toCategoriesArray(s)
+  return fallbackType?.our_category ? [fallbackType.our_category, ...(fallbackType.our_subcategory ? [fallbackType.our_subcategory] : [])] : []
 }
 
 export async function createProductFromGroup(
@@ -101,7 +112,7 @@ export async function createProductFromGroup(
       length:            typeof raw.length            === 'number' ? raw.length            : null,
       width:             typeof raw.width             === 'number' ? raw.width             : null,
       height:            typeof raw.height            === 'number' ? raw.height            : null,
-      categories:        Array.isArray(raw.categories) ? raw.categories : [],
+      categories:        await categoriesForGroup(db, groupId, chosenName, rows),
     })
     .select('id')
     .single()
@@ -230,9 +241,7 @@ export async function createProductFromGroupWithVariants(
   const internalSku = generateInternalSku()
 
   // 5. Determine categories
-  const categories: string[] = productType.our_category
-    ? [productType.our_category, ...(productType.our_subcategory ? [productType.our_subcategory] : [])]
-    : (Array.isArray(raw.categories) ? (raw.categories as string[]) : [])
+  const categories: string[] = await categoriesForGroup(db, groupId, chosenBaseName, rows, productType)
 
   // 6. Create product
   // NB: DB-triggeren trg_auto_original_number sætter automatisk original_number
