@@ -48,19 +48,23 @@ const STEPS: Step[] = [
   { label: 'Checkout med betal ved afhentning for kendte kunder',                                           status: 'done' },
   { label: 'Online betaling (Swedbank Pay — kort/MobilePay)',                                               status: 'waiting', note: 'Payee ID + access token under Indstillinger → Betaling' },
   { label: 'Handelsbetingelser-side (firmaoplysninger udfyldes under Butiksoplysninger)',                   status: 'done' },
+  { label: 'Designguide v5 (farver, skrift, knapper) + produktkort som kronborgmarinebaadudstyr.dk',      status: 'done' },
+  { label: 'Tilbud, mængderabat, sæt og restsalg efter reglerne for prismarkedsføring',                    status: 'done' },
+  { label: 'Prisudvikling 90 dage på produktsiden',                                                         status: 'done' },
+  { label: 'Kategorifliser med foto/grafik',                                                                 status: 'waiting', note: 'billeder fra grafikeren' },
   { label: 'Login med telefonnummer (SMS via GatewayAPI — token sættes under Indstillinger → SMS)',         status: 'done' },
 
   // ── Kunder & ordrer ──
   { group: 'Kunder & ordrer',  label: 'Ordreflow: Ny → Klar til afhentning (mail) → Afhentet og betalt',   status: 'done' },
   { label: 'Kundeliste med styring af betal ved afhentning',                                                status: 'done' },
   { label: 'Vedligeholdspåmindelser på e-mail ud fra levetid',                                              status: 'done' },
-  { label: 'Import af gamle ordrer (PDF med salgsbilag — Ordrer → Importér gamle ordrer)',               status: 'done' },
+  { label: 'Import af gamle ordrer og kassesalg (Ordrer → Importér gamle ordrer)',                       status: 'done' },
+  { label: 'Refundering af online-betalinger (helt eller pr. vare)',                                       status: 'done' },
 
   // ── Lager & indkøb ──
   { group: 'Lager & indkøb',   label: 'Eget lager-justering med årsagskode og log',                         status: 'done' },
   { label: 'Lagertræk ved salg',                                                                             status: 'progress', note: 'webshop virker — POS afventer admind' },
   { label: 'Indkøbsliste pr. leverandør med CSV og markering af bestilte varer',                                                           status: 'done' },
-  { label: 'Automatiske bestillinger til leverandører',                                                     status: 'waiting', note: 'afklaring af hvordan hver leverandør modtager bestillinger' },
 
   // ── Ordre & forsendelse ──
   { group: 'Ordre & forsendelse', label: 'Ordre-routing (optimal leverandør pr. vare)',                    status: 'progress', note: 'leverandørvalg findes i indkøbslisten' },
@@ -75,7 +79,39 @@ const STEPS: Step[] = [
   { label: 'Egen AI-nøgle til butikken i admin',                                                         status: 'done' },
 
   // ── POS ──
-  { group: 'POS',              label: 'admind POS-integration',                                              status: 'waiting', note: 'API-dokumentation fra admind' },
+  { group: 'POS',              label: 'admind POS-integration',                                              status: 'waiting', note: 'API-dokumentation fra admind — eller eget POS (se fremtidsplaner)' },
+]
+
+// Fremtidsplaner — ikke i gang, tælles ikke med i opsætningsstatus. Opdateres når noget bliver aktuelt.
+type RoadmapItem = { title: string; why: string; parts?: string[]; blocker?: string }
+const ROADMAP: RoadmapItem[] = [
+  {
+    title: 'Automatiske bestillinger til leverandører',
+    why: 'Indkøbslisten samles og sendes af sig selv (fx hver aften), så bestilling ikke er et manuelt trin.',
+    parts: ['Pr. leverandør: e-mail, CSV/Excel, portal eller API', 'Tidsfrist, minimumsordre og fragtfri grænse', 'Bestilte varer markeres, så de ikke bestilles igen (findes allerede manuelt på Indkøb)'],
+    blocker: 'afklaring af hvordan hver leverandør modtager bestillinger',
+  },
+  {
+    title: 'Eget POS-system (kassen i butikken)',
+    why: 'Alternativ til admind: samme varer, priser, tilbud og kunder som webshoppen — ét system.',
+    parts: [
+      'Scan stregkoder med mobil/tablet (kamera) eller Bluetooth-scanner — varen findes via EAN',
+      'Kurv med samme prisberegning som shoppen (tilbud, sæt, mængderabat)',
+      'Kortbetaling: start med terminalen ved siden af (beløb tastes, markeres betalt + sidste 4 cifre) — senere integreret terminal',
+      'Kontanter med byttepenge, kasseskuffe og kasseoptælling',
+      'Kasserapporter (X/Z), kvittering (print/e-mail), returer og bytte',
+      'Lagertræk og kundekobling (telefon/kort) som webshoppen',
+    ],
+    blocker: 'beslutning: admind eller eget system — og evt. krav til digital salgsregistrering',
+  },
+  {
+    title: 'Restordre-info fra leverandører',
+    why: 'Negativt lager hos leverandøren (fx Engholm) betyder kø — kan vises på Indkøb som længere leveringstid.',
+  },
+  {
+    title: 'Pakkeliste og PDF-tilbud',
+    why: 'Plukliste pr. forsendelse og tilbud som PDF til kunder.',
+  },
 ]
 
 const STATUS_STYLE: Record<StepStatus, { icon: string; dot: string; text: string; badge?: string }> = {
@@ -132,6 +168,24 @@ export default async function DashboardPage() {
             <p className="text-xs text-gray-400 mt-1">{card.sub}</p>
           </div>
         ))}
+      </div>
+
+      {/* Fremtidsplaner */}
+      <div className="bg-white rounded-lg border border-gray-200 p-6 mb-8">
+        <h3 className="text-base font-semibold text-gray-900 mb-1">Fremtidsplaner</h3>
+        <p className="text-sm text-gray-500 mb-4">Ikke i gang endnu — samlet her, så de ikke glemmes.</p>
+        <div className="grid md:grid-cols-2 gap-4">
+          {ROADMAP.map(r => (
+            <div key={r.title} className="border border-gray-100 rounded-lg p-4 bg-gray-50">
+              <p className="font-medium text-gray-900">{r.title}</p>
+              <p className="text-sm text-gray-600 mt-1">{r.why}</p>
+              {r.parts && (
+                <ul className="mt-2 space-y-0.5 text-xs text-gray-600 list-disc pl-4">{r.parts.map(x => <li key={x}>{x}</li>)}</ul>
+              )}
+              {r.blocker && <p className="mt-2 text-xs text-gray-500"><span className="font-medium">Afventer:</span> {r.blocker}</p>}
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Opsætningsstatus */}
