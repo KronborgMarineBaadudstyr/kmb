@@ -3,12 +3,14 @@ import { CategoryTile } from './_category-tile'
 import { BOATS, getBoatCategories, type BoatSlug } from '@/lib/shop/boat-types'
 import { BoatPrompt } from './_boat-prompt'
 import { boatPromptContext } from '@/lib/shop/user-boat'
+import { getBoatImages } from '@/lib/shop/boat-settings'
 
 // Side for én bådtype: alle kategorier, der hører til sejlbåd eller motorbåd
 export async function BoatCategoriesPage({ boat }: { boat: BoatSlug }) {
   const b = BOATS[boat]
   const otherSlug: BoatSlug = boat === 'sejlbaad' ? 'motorbaad' : 'sejlbaad'
-  const [categories, ctx] = await Promise.all([getBoatCategories(boat), boatPromptContext()])
+  const [categories, ctx, images] = await Promise.all([getBoatCategories(boat), boatPromptContext(), getBoatImages()])
+  const image = images[boat]
 
   return (
     <>
@@ -18,7 +20,8 @@ export async function BoatCategoriesPage({ boat }: { boat: BoatSlug }) {
         <span style={{ color: 'var(--ink)' }}>{b.label}</span>
       </nav>
 
-      <div className="ls-cat-hero">
+      <div className={`ls-cat-hero${image ? ' ls-cat-hero--image' : ''}`}
+        style={image ? { backgroundImage: `url(${JSON.stringify(image)})` } : undefined}>
         <div className="ls-cat-hero-content">
           <div className="ls-hero-kicker">
             <span className="ls-hero-kicker-dot" />
