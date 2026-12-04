@@ -3,7 +3,7 @@ import { trackImport, mergeSyncState, type RunContext } from '@/lib/import-run'
 import { createServiceClient } from '@/lib/supabase/server'
 import { verifyCronRequest } from '@/lib/cron-auth'
 
-// Automatisk import i flere dele (Palby, Columbus): cron-ruten svarer med det samme og kører én del
+// Automatisk import i flere dele (Engholm, Palby, Columbus, Kap-Horn): cron-ruten svarer med det samme og kører én del
 // i baggrunden (after). Når delen melder 'partial', kalder ruten sig selv med ?continue=1, og næste del
 // fortsætter fra det gemte varenummer. Hver del er sit eget kald og får sine egne 5 minutter hos Vercel.
 
@@ -27,22 +27,35 @@ export function chainedCronImport(
   supplier: string,
   run: (onProgress: (p: Progress) => void, ctx: RunContext) => Promise<void>,
 ): Response {
+  return backgroundCronImport(request, supplier, 'products', run, { resumable: true })
+}
+
+// Alle cron-ruter: svar straks (202) og kør importen i baggrunden (after) — så venter hverken Vercels cron eller
+// knapperne på Leverandører (før gav en lang kørsel "504" i knappen). Status følges via livstegnet (lib/import-run.ts).
+export function backgroundCronImport(
+  request: Request,
+  supplier: string,
+  kind: 'products' | 'stock',
+  run: (onProgress: (p: Progress) => void, ctx: RunContext) => Promise<void>,
+  opts: { resumable?: boolean } = {},
+): Response {
   if (!verifyCronRequest(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  const resume = new URL(request.url).searchParams.get('continue') === '1'
+  const resumable = !!opts.resumable
+  const resume = resumable && new URL(request.url).searchParams.get('continue') === '1'
   const tag = `[cron] ${supplier}${resume ? ' (fortsat)' : ''}`
   const nextUrls = continueUrls(request)
 
   after(async () => {
     let end: Progress | null = null
     try {
-      await trackImport<Progress>({ supplier, source: 'cron', kind: 'products', resumable: true, resume }, run, p => { end = p })
+      await trackImport<Progress>({ supplier, source: 'cron', kind, resumable, resume }, run, p => { end = p })
     } catch (e) {
       console.error(`${tag} fejl:`, e instanceof Error ? e.message : String(e))
       return
     }
     const last = end as Progress | null
     console.log(`${tag}: ${last?.stage ?? 'ukendt'} — ${last?.message ?? ''}`)
-    if (last?.stage !== 'partial') return
+    if (!resumable || last?.stage !== 'partial') return
 
     // Start næste del. Den svarer straks (202) og arbejder selv videre i sin egen baggrund.
     // Udfaldet gemmes i sync_state.products_chain, så Leverandører kan vise, hvorfor en kørsel gik i stå.

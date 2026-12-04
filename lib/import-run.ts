@@ -5,6 +5,8 @@ import { createServiceClient } from '@/lib/supabase/server'
 //   last_run_started_at   — når en kørsel (eller en del af en kørsel) starter. Er den nyere end sammendraget, blev den ikke færdig
 //   last_import_summary   — resultatet af seneste kørsel (vises som "Seneste kørsel" på Leverandører)
 //   <kind>_cursor         — hvor en opdelt kørsel er nået til (kun mens den er i gang)
+//   <kind>_heartbeat      — livstegn hvert 15. sek, mens en kørsel (del) kører: hvor langt den er nået. Fjernes, når
+//                           delen er færdig. Er det ældre end ~1 min, er kørslen død (fx stoppet af Vercels tidsgrænse)
 // Den afsluttende "done"/"error"/"partial"-besked sendes først videre, når sammendraget er gemt,
 // så browseren aldrig genindlæser før data er på plads.
 //
@@ -91,10 +93,23 @@ export function batchClock(deadline: number) {
 
 // Tid pr. del: Vercel stopper efter 300 sek. Resten går til afslutning (gem, review-tjek).
 const CHUNK_BUDGET_MS = 200_000
+const HEARTBEAT_MS    = 15_000
 const MAX_CHUNKS      = 30
 
+// Atomisk via merge_sync_state() (migration 079) — livstegn, sammendrag og importørens egne nøgler skrives tæt på
+// hinanden og må ikke overskrive hinanden. Uden migrationen: læs, flet og skriv tilbage som før.
+let mergeRpc = true
 export async function mergeSyncState(supplierId: string, patch: Record<string, unknown>): Promise<string | null> {
   const supabase = createServiceClient()
+  if (mergeRpc) {
+    const { error } = await supabase.rpc('merge_sync_state', { p_id: supplierId, p_patch: patch })
+    if (!error) return null
+    if (!/merge_sync_state|function|schema cache/i.test(error.message)) {
+      console.error('[import-run] kunne ikke gemme sync_state:', error.message)
+      return error.message
+    }
+    mergeRpc = false   // migration 079 er ikke kørt
+  }
   const { data } = await supabase.from('suppliers').select('sync_state').eq('id', supplierId).single()
   const { error } = await supabase.from('suppliers')
     .update({ sync_state: { ...((data?.sync_state ?? {}) as Record<string, unknown>), ...patch } })
@@ -250,9 +265,24 @@ export async function trackImport<P extends ProgressLike>(
     resume,
     deadline: opts.resumable ? Date.now() + CHUNK_BUDGET_MS : 0,
   }
-  await mergeSyncState(supplierId, { last_run_started_at: now, last_run_kind: opts.kind, [cursorKey]: resume })
-
+  // Livstegn: hvert 15. sek gemmes hvor langt kørslen er nået. Stopper funktionen (Vercels tidsgrænse), stopper
+  // livstegnene også — så kan Leverandører se med sikkerhed, om kørslen lever, i stedet for at gætte ud fra tiden.
+  const hbKey = `${opts.kind}_heartbeat`
+  const heartbeat = () => {
+    const p = last as P | null
+    return {
+      started_at: startedAt, part_started_at: now, at: new Date().toISOString(), chunk, source: opts.source,
+      stage: p?.stage ?? 'starting', message: p?.message ?? '', processed: p?.processed ?? 0, total: p?.total ?? 0,
+    }
+  }
   let last: P | null = null
+  await mergeSyncState(supplierId, { last_run_started_at: now, last_run_kind: opts.kind, [cursorKey]: resume, [hbKey]: heartbeat() })
+  let beating: Promise<unknown> | null = null
+  const ticker = setInterval(() => {
+    if (!beating) beating = mergeSyncState(supplierId, { [hbKey]: heartbeat() }).finally(() => { beating = null })
+  }, HEARTBEAT_MS)
+  const stopHeartbeat = async () => { clearInterval(ticker); await beating }
+
   let terminal: P | null = null
   const onProgress = (p: P) => {
     last = p
@@ -277,16 +307,18 @@ export async function trackImport<P extends ProgressLike>(
       ...(chunk > 1 || stage === 'partial' ? { chunks: chunk } : {}),
     }
     // Seneste kørsel uanset type + seneste pr. type (så en lagersync ikke skjuler produktimportens resultat)
-    return mergeSyncState(supplierId, { last_import_summary: summary, [`last_${opts.kind}_summary`]: summary, ...extra })
+    return mergeSyncState(supplierId, { last_import_summary: summary, [`last_${opts.kind}_summary`]: summary, [hbKey]: null, ...extra })
   }
 
   try {
     if (chunk > MAX_CHUNKS) throw new Error(`Kørslen er stoppet efter ${MAX_CHUNKS} dele uden at blive færdig — næste kørsel starter forfra`)
     await run(onProgress, ctx)
   } catch (e) {
+    await stopHeartbeat()
     await save('error', last, { [cursorKey]: null }, e instanceof Error ? e.message : String(e))
     throw e
   }
+  await stopHeartbeat()
 
   const end = terminal as P | null
   if (end?.stage === 'partial' && end.cursor) {

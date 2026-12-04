@@ -89,9 +89,27 @@ function getSummaries(s: Supplier): ImportSummary[] {
   return last ? [last] : []
 }
 
+// Livstegn fra en kørende import (lib/import-run.ts: <kind>_heartbeat, gemmes hvert 15. sek). Fjernes, når delen er
+// færdig. Er det mere end 60 sek gammelt, kører funktionen ikke længere — så ved vi det, i stedet for at gætte.
+type Heartbeat = { started_at: string; part_started_at: string; at: string; chunk: number; source?: 'manual' | 'cron'; stage: string; message: string; processed: number; total: number }
+const HEARTBEAT_DEAD_MS = 60_000
+function heartbeatOf(s: Supplier, kind: 'products' | 'stock'): { hb: Heartbeat; alive: boolean; ageSec: number } | null {
+  const hb = s.sync_state?.[`${kind}_heartbeat`] as Heartbeat | null | undefined
+  if (!hb?.at) return null
+  const age = Date.now() - new Date(hb.at).getTime()
+  return { hb, alive: age < HEARTBEAT_DEAD_MS, ageSec: Math.max(0, Math.round(age / 1000)) }
+}
+const progressText = (hb: Heartbeat) => hb.total > 0
+  ? `${hb.processed.toLocaleString('da-DK')} af ${hb.total.toLocaleString('da-DK')} varer`
+  : ({ connecting: 'forbinder til leverandøren', fetching: 'henter filen', downloading: 'henter filen', parsing: 'læser filen', starting: 'starter' } as Record<string, string>)[hb.stage] ?? hb.stage
+
 // Hvorfor en opdelt kørsel gik i stå — lib/import-chain.ts gemmer i sync_state.products_chain, om næste del blev startet
 type ChainNote = { ok: boolean; host?: string; status?: number; tries?: string[]; at: string }
 function stallReason(s: Supplier, sum: ImportSummary): string {
+  // Næste del startede (den har skrevet livstegn efter delens status), men døde undervejs
+  const live = heartbeatOf(s, 'products')
+  if (live && !live.alive && new Date(live.hb.part_started_at).getTime() >= new Date(sum.timestamp).getTime() - 60_000)
+    return `Del ${live.hb.chunk} startede ${fmtTime(live.hb.part_started_at)}, men stoppede ved ${progressText(live.hb)} — sidste livstegn ${fmtTime(live.hb.at)}. Den blev sandsynligvis stoppet af Vercels tidsgrænse på 5 minutter.`
   const chain = s.sync_state?.products_chain as ChainNote | undefined
   const fresh = chain && new Date(chain.at).getTime() >= new Date(sum.timestamp).getTime() - 60_000
   if (!fresh) return 'Næste del blev ikke startet. Delen blev sandsynligvis stoppet af Vercels tidsgrænse på 5 minutter, lige efter den gemte sin status.'
@@ -327,19 +345,22 @@ export default function SuppliersPage() {
   }
 
   // Hent status, mens en kørsel startet herfra er i gang. Slut, når serveren har gemt et færdigt resultat efter start.
+  // Kører der noget på serveren (livstegn), opdateres siden også — uanset hvem der startede det
+  const anyAlive = suppliers.some(s => heartbeatOf(s, 'products')?.alive || heartbeatOf(s, 'stock')?.alive)
   useEffect(() => {
-    const ids = Object.keys(serverRuns)
-    if (!ids.length) return
+    if (!Object.keys(serverRuns).length && !anyAlive) return
     const t = setInterval(reloadSuppliers, 5000)
     return () => clearInterval(t)
-  }, [serverRuns])
+  }, [serverRuns, anyAlive])
   useEffect(() => {
     for (const [id, run] of Object.entries(serverRuns)) {
       const s = suppliers.find(x => x.id === id)
       const sum = s?.sync_state?.[run.kind === 'stock' ? 'last_stock_summary' : 'last_products_summary'] as ImportSummary | undefined
       const finished = sum && sum.stage !== 'partial' && sum.timestamp >= run.since
+      const hb = s ? heartbeatOf(s, run.kind) : null
+      const dead = !!hb && !hb.alive && hb.hb.part_started_at >= run.since   // startede, men døde undervejs
       const stale = Date.now() - Date.parse(run.since) > 45 * 60_000
-      if (finished || stale) {
+      if (finished || dead || stale) {
         setServerRuns(rr => { const n = { ...rr }; delete n[id]; return n })
         setCronMsg(m => ({ ...m, [id]: '' }))
       }
@@ -421,6 +442,7 @@ export default function SuppliersPage() {
         <p>Normalt skal du ikke gøre noget her: hver nat henter systemet varer, priser og lager fra alle leverandører. Siden er til at <strong>holde øje</strong> med, at det sker.</p>
         <ul className="list-none space-y-0.5">
           <li>✓ <strong>Grå boks</strong> — seneste kørsel gik godt. Tallene viser, hvor mange varer der blev opdateret, matchet til vores produkter eller sendt til gennemgang.</li>
+          <li>⏳ <strong>Kører nu</strong> (blå linje) — importen kører på serveren lige nu. Den sender et livstegn hvert 15. sekund med hvor langt den er nået, og siden opdaterer sig selv. Stopper livstegnene, står der <strong>Stoppet</strong> og hvor langt den nåede.</li>
           <li>⏳ <strong>Gul boks</strong> — en stor import kører i dele á ca. 3½ minut (Vercel tillader højst 5 min pr. kald). Hver del fortsætter, hvor den forrige slap.</li>
           <li>⚠ <strong>Orange boks</strong> — kørslen gik i stå undervejs. Boksen siger hvorfor; tryk <strong>Fortsæt herfra</strong> for at køre resten nu.</li>
           <li>✗ <strong>Rød boks</strong> — kørslen fejlede (fx forkert login eller leverandørens fil mangler). Fejlbeskeden står i boksen.</li>
@@ -513,20 +535,42 @@ export default function SuppliersPage() {
                           ? fmtTime(s.last_synced_at)
                           : <span className="text-orange-500">Aldrig</span>}
                       </div>
+                      {(['products', 'stock'] as const).map(kind => {
+                        // Livstegn (lib/import-run.ts): kører den nu, eller stoppede den uden at blive færdig?
+                        const live = heartbeatOf(s, kind)
+                        if (!live || importing === s.id) return null
+                        const { hb, alive, ageSec } = live
+                        if (alive) return (
+                          <div key={kind} className="text-blue-700">
+                            <span className="text-gray-400 w-28 inline-block">Kører nu</span>
+                            ⏳ {RUN_LABEL[kind]}{hb.chunk > 1 ? ` (del ${hb.chunk})` : ''}: {progressText(hb)}
+                            <span className="text-gray-400"> · startet {fmtTime(hb.part_started_at)} · livstegn for {ageSec} sek siden</span>
+                          </div>
+                        )
+                        // En opdelt kørsel, der døde, vises i statusboksen nedenfor (med Fortsæt herfra)
+                        if (kind === 'products' && s.sync_state?.products_cursor) return null
+                        return (
+                          <div key={kind} className="text-orange-700">
+                            <span className="text-gray-400 w-28 inline-block">Stoppet</span>
+                            {RUN_LABEL[kind]} startet {fmtTime(hb.part_started_at)} stoppede ved {progressText(hb)} — sidste livstegn {fmtTime(hb.at)}.
+                            {' '}Den blev afbrudt uden at nå at gemme sit resultat (typisk Vercels tidsgrænse på 5 min). Start den igen; sker det igen, så sig til.
+                          </div>
+                        )
+                      })}
                       {(() => {
-                        // Serveren noterer når en kørsel starter. Er den nyere end seneste afsluttede, blev den ikke færdig.
+                        // Kørsler fra før livstegnene: serveren noterede kun starttidspunktet
                         const started = typeof s.sync_state?.last_run_started_at === 'string' ? s.sync_state.last_run_started_at : null
-                        if (!started || importing === s.id || serverRuns[s.id]) return null
-                        // Kun kørsler af samme type tæller (en færdig lageropdatering siger intet om en produktimport)
                         const runKind = s.sync_state?.last_run_kind as 'products' | 'stock' | undefined
+                        if (!started || importing === s.id || serverRuns[s.id] || (runKind && heartbeatOf(s, runKind))) return null
+                        if (s.sync_state?.products_heartbeat !== undefined || s.sync_state?.stock_heartbeat !== undefined) return null
                         const finished = [lastSummary, ...getSummaries(s)].filter((x): x is ImportSummary => !!x && (!runKind || !x.kind || x.kind === runKind))
                           .map(x => new Date(x.timestamp).getTime())
                         if (finished.some(t => t >= new Date(started).getTime())) return null
-                        const recent = Date.now() - new Date(started).getTime() < 10 * 60_000
+                        if (Date.now() - new Date(started).getTime() < 10 * 60_000) return null
                         return (
                           <div className="text-orange-600">
                             <span className="text-gray-400 w-28 inline-block">Ufuldført</span>
-                            {runKind ? RUN_LABEL[runKind] : 'Kørsel'} startet {fmtTime(started)} {recent ? 'kører måske stadig (højst 5 min)' : 'blev ikke færdig — den blev stoppet, før den nåede at gemme sit resultat (sandsynligvis Vercels tidsgrænse på 5 min). Start den igen; sker det igen, så sig til'}
+                            {runKind ? RUN_LABEL[runKind] : 'Kørsel'} startet {fmtTime(started)} blev ikke færdig (fx stoppet af Vercels tidsgrænse på 5 min). Start den igen.
                           </div>
                         )
                       })()}
@@ -679,8 +723,11 @@ export default function SuppliersPage() {
 
                 {/* Seneste kørsler — fra DB (produkter og lager hver for sig), når ingen aktiv import i denne session */}
                 {lastImported !== s.id && importing !== s.id && getSummaries(s).map(sum => {
-                  // En opdelt kørsel gemmer status efter hver del (ca. 3½ min). Er der gået mere end 15 min uden ny del, er den gået i stå.
-                  const stalled = sum.stage === 'partial' && Date.now() - new Date(sum.timestamp).getTime() >= 15 * 60_000
+                  // Kører den samme type nu (livstegn), står det under "Kører nu" — boksen viser den forrige kørsel
+                  if (sum.kind && heartbeatOf(s, sum.kind)?.alive && sum.stage === 'partial') return null
+                  // En opdelt kørsel gemmer status efter hver del, og næste del starter med det samme og sender livstegn.
+                  // Intet levende livstegn 3 min efter = gået i stå.
+                  const stalled = sum.stage === 'partial' && Date.now() - new Date(sum.timestamp).getTime() >= 3 * 60_000
                   return (
                   <div key={sum.kind ?? 'any'} className={`mt-3 first-of-type:mt-4 border-t border-gray-100 pt-3 text-xs rounded px-3 py-2 ${
                     sum.stage === 'error' ? 'text-red-600 bg-red-50' : stalled ? 'text-orange-900 bg-orange-50' : sum.stage === 'partial' ? 'text-amber-800 bg-amber-50' : 'text-gray-500 bg-gray-50'
@@ -690,7 +737,12 @@ export default function SuppliersPage() {
                         {(() => {
                           const what = sum.kind ? RUN_LABEL[sum.kind] : 'Kørsel'
                           return sum.stage === 'error' ? `✗ ${what} fejlede`
-                            : stalled ? `⚠ ${what} gik i stå efter ${sum.chunks ?? 1} ${(sum.chunks ?? 1) === 1 ? 'del' : 'dele'}`
+                            : stalled ? (() => {
+                                // Startede næste del (livstegn efter delens status), døde den i den del
+                                const live = sum.kind ? heartbeatOf(s, sum.kind) : null
+                                const died = live && new Date(live.hb.part_started_at).getTime() >= new Date(sum.timestamp).getTime() - 60_000
+                                return died ? `⚠ ${what} gik i stå i del ${live.hb.chunk}` : `⚠ ${what} gik i stå efter del ${sum.chunks ?? 1}`
+                              })()
                             : sum.stage === 'partial' ? `⏳ ${what} i gang (opdelt)` : `✓ ${what}`
                         })()}
                         <span className="font-normal text-gray-400">
