@@ -119,6 +119,7 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 - `076_category_overview_priority.sql` — indeholder også 075 (tabellen fandtes ikke i databasen) + `supplier_category_map.auto_confirm`, `supplier_category_key()` (= `supplierCategoryKey()` i TS — ret begge), `supplier_category_overview()`, `staging_match_groups.sold_qty/max_price` + `sku_key()` + `refresh_match_group_priority()` (vigtigste først)
 - `077_palby_catalog_numbers.sql` — `supplier_category_keys()` (= `supplierCategoryKeys()` i TS — ret begge): Palbys katalognumre er hver sin leverandørkategori ("Katalog 44"), `supplier_category_overview()` bruger den; sletter regler på hele kombinationer ("Katalog 12,44")
 - `078_product_cleanup.sql` — oprydning af oprettede produkter: `our_category_names()`, `replace_product_category(old, new[])` (skifter et kategorinavn ud på alle produkter, samme plads; tom liste = fjern), `product_issues()` (mangler kategori/billede/beskrivelse/brand/pris), `foreign_category_overview()` (kategorinavne uden for vores træ)
+- `079_merge_sync_state.sql` — `merge_sync_state(id, patch)`: fletter i `suppliers.sync_state` i én UPDATE (`mergeSyncState()` bruger den; falder tilbage til læs-flet-skriv uden migrationen) — livstegn, sammendrag og importørens nøgler overskriver ikke hinanden
 
 ## Cron Jobs (vercel.json — tider i UTC; dansk tid = +1 om vinteren, +2 om sommeren)
 | Endpoint | UTC | Beskrivelse |
@@ -132,6 +133,10 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 | `/api/cron/sync-kaphorn-stock` | 07:30 | Kap-Horn lager |
 
 **Én måde at importere på:** al import (undtagen HF Industris fil) kører via cron-ruterne — om natten fra Vercel, og fra Leverandørers knapper ("Importér produkter", "Opdatér lager", Palbys "Fuld opdatering" = `?full=1`) via `POST /api/admin/cron`, der kalder samme rute med `CRON_SECRET`. Kørslen sker på serveren i dele uden browseren; siden henter status hvert 5. sekund, til et færdigt resultat er gemt. De gamle browser-importer (`/api/import/{engholm,palby,scanmarine,columbus,kaphorn}`) og `sync-all` er fjernet.
+
+**Livstegn:** `trackImport()` gemmer `sync_state.<kind>_heartbeat` (start, del, fase, behandlet/i alt) ved start og hvert 15. sek, og fjerner det, når delen er færdig. Leverandører viser en blå boks pr. type, der tæller op live med fremdriftsbjælke (livstegn < 60 sek; siden henter status hvert 5. sek, mens noget kører; produktimport altid øverst) eller "Stoppet" med hvor langt den nåede — ingen gæt ud fra tiden. Alle cron-ruter svarer straks 202 og kører i `after()` (`backgroundCronImport()` i `lib/import-chain.ts`), så knapperne ikke venter (før: "Fejl: 504").
+
+**Fasetider:** sammendraget har `timing` for seneste del (`fetch_s` hent og læs fil, `prep_s` opslag + første batch, `items_s`, `items`) — vises under statusboksen, så man kan se, hvor tiden går i en opdelt kørsel.
 
 **Registrering af kørsler:** alle `/api/import/*` og `/api/cron/*` går gennem `trackImport()` (`lib/import-run.ts`), som gemmer `sync_state.last_run_started_at` ved start og `last_import_summary` + `last_products_summary`/`last_stock_summary` (resultat, kilde manuel/automatisk, varighed) ved slut — før done/error sendes til browseren. Leverandører (`/admin/suppliers`) viser automatiske tider læst fra `vercel.json` (`lib/cron-schedule.ts` — nye cron-ruter skal tilføjes i `ROUTES` dér), seneste kørsel pr. type og "Ufuldført" hvis en kørsel startede uden at blive færdig (fx Vercels tidsgrænse). Leverandørens `sync_interval_hours` bruges ikke til visning.
 
