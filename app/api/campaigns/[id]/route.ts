@@ -9,6 +9,7 @@ const ALLOWED = [
   'discount_pct', 'kit_price', 'starts_at', 'ends_at',
   'start_date', 'end_date', 'status',
   'type', 'discount_type', 'discount_value', 'bundle_qty',
+  'show_on_frontpage', 'banner_image_url', 'banner_text',   // forsidens kampagne-banner (migration 080)
 ]
 
 // PATCH /api/campaigns/[id]

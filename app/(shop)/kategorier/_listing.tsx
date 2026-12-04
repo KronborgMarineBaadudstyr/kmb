@@ -2,8 +2,7 @@ import Link from 'next/link'
 import { ProductCard } from '../_product-card'
 import type { ShopSubcategory } from '@/lib/shop/categories'
 import { CategoryTile } from '../_category-tile'
-import { catIcon } from '../_category-icons'
-import { GET as getProducts } from '@/app/api/products/route'
+import { fetchCards, toCardShape } from '@/lib/shop/product-cards'
 import { BOATS, isBoatSlug } from '@/lib/shop/boat-types'
 import {
   computeFacets, loadFacetProducts, loadFilterConfig, parseSelection, resolveFilterDefs, sortProducts, type SearchParams,
@@ -14,23 +13,12 @@ const PAGE_SIZE = 24
 
 export type ListingSearch = SearchParams
 
-type ApiProduct = { id: string; primary_image_url?: string | null } & Record<string, unknown>
-
-// Kortdata for netop disse varer (samme handler som produktlisterne — pris, tilbud, outlet, billeder)
-async function fetchCards(ids: string[]): Promise<ApiProduct[]> {
-  if (ids.length === 0) return []
-  const params = new URLSearchParams({ shop: '1', ids: ids.join(','), per_page: String(ids.length) })
-  const res = await getProducts(new Request(`http://internal/api/products?${params.toString()}`))
-  if (!res.ok) return []
-  const byId = new Map(((await res.json()).data as ApiProduct[] ?? []).map(p => [p.id, p]))
-  return ids.map(id => byId.get(id)).filter((p): p is ApiProduct => !!p)
-}
-
 // Produktliste for en kategori eller underkategori (/kategorier/<kategori> og /kategorier/<kategori>/<underkategori>).
 // filter: alle navne skal stå i products.categories. filterKeys: hvor filtrene slås op i Sortiment → Søgefiltre
 // (første med rækker vinder — underkategorien arver kategoriens). subTiles: underkategorierne som fliser over varerne.
-export async function CategoryListing({ title, description, filter, filterKeys, base, parent, subTiles, sp }: {
+export async function CategoryListing({ title, description, image, filter, filterKeys, base, parent, subTiles, sp }: {
   title: string
+  image?: string | null                          // hero-billede i bredformat (Sortiment → Kategorier); underkategorier bruger kategoriens
   description: string | null
   filter: string[][]          // grupper af stavemåder (kategori, evt. underkategori)
   filterKeys: string[]
@@ -55,7 +43,7 @@ export async function CategoryListing({ title, description, filter, filterKeys, 
   const total  = sorted.length
   const pages  = Math.ceil(total / PAGE_SIZE)
   const cards  = await fetchCards(sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(p => p.id))
-  const mapped = cards.map(p => ({ ...p, product_images: p.primary_image_url ? [{ url: p.primary_image_url, is_primary: true }] : [] }))
+  const mapped = cards.map(toCardShape)
 
   // Sidetal bevarer alle filtre
   function pageUrl(p: number) {
@@ -82,7 +70,8 @@ export async function CategoryListing({ title, description, filter, filterKeys, 
       </nav>
 
       {/* Navy kategori-header */}
-      <div className="ls-cat-listing-hero">
+      <div className={`ls-cat-listing-hero${image ? ' ls-cat-listing-hero--image' : ''}`}
+        style={image ? { backgroundImage: `url(${JSON.stringify(image)})` } : undefined}>
         <div className="ls-cat-listing-hero-content">
           <div className="ls-hero-kicker">
             <span className="ls-hero-kicker-dot" />
@@ -98,7 +87,7 @@ export async function CategoryListing({ title, description, filter, filterKeys, 
       {subTiles && subTiles.length > 0 && (
         <div className="ls-catgrid-full" style={{ marginTop: 24, marginBottom: 32 }}>
           {subTiles.map(s => (
-            <CategoryTile key={s.slug} href={`${base}/${s.slug}${q}`} name={s.name} count={s.count} icon={catIcon(s.name) === '📦' ? catIcon(title) : catIcon(s.name)} />
+            <CategoryTile key={s.slug} href={`${base}/${s.slug}${q}`} name={s.name} />
           ))}
         </div>
       )}

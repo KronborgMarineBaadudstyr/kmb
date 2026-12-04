@@ -468,6 +468,61 @@
 }
 
 
+/* Med kampagne-banner: banneret til venstre, velkomsten til højre (mobil: banneret øverst) */
+.ls-hero--split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px;
+  align-items: stretch;
+}
+.ls-hero--split .ls-hero-content { align-self: center; }
+.ls-hero-banner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  min-height: 340px;
+  padding: 28px;
+  border: 1px solid rgba(255,255,255,.35);
+  background-color: rgba(255,255,255,.06);
+  background-size: cover;
+  background-position: center;
+  color: var(--kmb-white);
+  text-decoration: none;
+  overflow: hidden;
+}
+.ls-hero-banner--image { border-color: transparent; }
+.ls-hero-banner--image::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgba(26,37,67,.92) 0%, rgba(26,37,67,.55) 45%, rgba(26,37,67,0) 80%);
+}
+.ls-hero-banner > * { position: relative; }
+.ls-hero-banner h2 {
+  font-family: var(--serif);
+  font-size: var(--fs-h2);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--kmb-white);
+  margin: 0 0 10px;
+}
+.ls-hero .ls-hero-banner p { margin: 0 0 12px; }
+.ls-hero-banner-end {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: rgba(255,255,255,.8);
+  margin-bottom: 18px;
+}
+.ls-hero-banner:hover .ls-btn-primary { background: var(--kmb-white); color: var(--kmb-navy); }
+@media (max-width: 900px) {
+  .ls-hero--split { grid-template-columns: 1fr; gap: 32px; }
+  .ls-hero-banner { min-height: 260px; padding: 22px; }
+}
+
 @media (max-width: 767px) {
   .ls-hero { padding-block: 40px 32px; }
   .ls-hero-deco-circle--1 { width: 280px; height: 280px; right: -80px; top: -100px; }
@@ -494,40 +549,6 @@
   text-transform: uppercase;
   line-height: 1.25;
 }
-
-/* ── CATEGORY GRID (forsiden — kompakt) ─────────────────────── */
-.ls-catgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 10px;
-  margin-bottom: 8px;
-}
-.ls-cattile {
-  background: var(--card);
-  border-radius: var(--r-lg);
-  padding: 18px 12px 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  text-decoration: none;
-  color: var(--ink);
-  border: 1px solid var(--line);
-  transition: border-color .15s, background .15s;
-  text-align: center;
-}
-.ls-cattile:hover { border-color: var(--navy); }
-.ls-cattile-icon {
-  width: 44px;
-  height: 44px;
-  background: var(--paper);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-}
-.ls-cattile-name { font-size: var(--fs-small); font-weight: 600; line-height: 1.3; }
-.ls-cattile-count { font-size: var(--fs-small); color: var(--ink-3); }
 
 /* ── KATEGORI HERO (oversigtsside) ──────────────────────────── */
 .ls-cat-hero {
@@ -562,80 +583,23 @@
   margin: 0;
 }
 
-/* ── KATEGORI GRID (oversigtsside — fuld) ────────────────────── */
+/* ── KATEGORI GRID — navnet i en knap (_category-tile.tsx) ─────── */
 .ls-catgrid-full {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-}
-@media (max-width: 1024px) { .ls-catgrid-full { grid-template-columns: repeat(3, 1fr); } }
-@media (max-width: 640px)  { .ls-catgrid-full { grid-template-columns: repeat(2, 1fr); gap: 8px; } }
-
-.ls-cattile-full {
-  background: var(--card);
-  border-radius: var(--r-lg);
-  border: 1px solid var(--line);
-  padding: 20px 18px 16px;
-  display: flex;
-  flex-direction: column;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
-  text-decoration: none;
-  color: var(--ink);
-  transition: border-color .15s;
-  position: relative;
 }
-.ls-cattile-full:hover { border-color: var(--navy); }
-.ls-cattile-full:hover .ls-cattile-full-arrow { color: var(--navy); opacity: 1; }
-
-.ls-cattile-full-icon {
-  width: 52px; height: 52px;
-  border-radius: var(--r-md);
-  background: var(--paper);
+@media (max-width: 640px) { .ls-catgrid-full { grid-template-columns: 1fr 1fr; gap: 8px; } }
+.ls-catbtn {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26px;
-  flex-shrink: 0;
-  overflow: hidden;
+  text-align: center;
+  min-height: 56px;
+  width: 100%;
+  overflow-wrap: anywhere;
 }
-.ls-cattile-full-icon img { width: 100%; height: 100%; object-fit: cover; }
-
-.ls-cattile-full-body { flex: 1; display: flex; flex-direction: column; gap: 5px; }
-.ls-cattile-full-name {
-  font-size: var(--fs-h6);
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--ink);
-}
-.ls-cattile-full-desc {
-  font-size: var(--fs-small);
-  color: var(--ink-3);
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.ls-cattile-full-count {
-  font-size: var(--fs-small);
-  font-weight: 600;
-  color: var(--navy-700);
-  margin-top: 4px;
-}
-.ls-cattile-full-arrow {
-  position: absolute;
-  top: 18px; right: 16px;
-  font-size: 16px;
-  color: var(--ink-3);
-  opacity: .4;
-  transition: color .15s, opacity .15s;
-}
-
-@media (max-width: 640px) {
-  .ls-cattile-full { padding: 14px 12px; }
-  .ls-cattile-full-icon { width: 40px; height: 40px; font-size: 20px; }
-  .ls-cattile-full-desc { display: none; }
-}
+@media (max-width: 640px) { .ls-catbtn { padding: 12px 10px; } }
 
 /* ── PRODUCT GRID ────────────────────────────────────────────── */
 .ls-prodgrid {
@@ -1358,7 +1322,23 @@
   padding: 56px calc(50vw - 50%) 48px;
   margin: 0 calc(50% - 50vw);
 }
-.ls-cat-listing-hero-content { max-width: 740px; }
+.ls-cat-listing-hero-content { max-width: 740px; position: relative; }
+/* Med kategoriens billede (bredformat, fx 1920 × 600): billedet fylder båndet, navy-toning til venstre for læsbarhed */
+.ls-cat-listing-hero--image {
+  position: relative;
+  background-size: cover;
+  background-position: center;
+  min-height: 320px;
+  display: flex;
+  align-items: flex-end;
+}
+.ls-cat-listing-hero--image::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(26,37,67,.85) 0%, rgba(26,37,67,.55) 45%, rgba(26,37,67,.1) 100%);
+}
+@media (max-width: 640px) { .ls-cat-listing-hero--image { min-height: 220px; } }
 .ls-cat-listing-hero h1 {
   font-family: var(--serif);
   font-size: var(--fs-h1);
@@ -1818,21 +1798,3 @@
 .ls-deal-total strong { font-size: var(--fs-h5); color: var(--navy); }
 .ls-deal .ls-btn { align-self: flex-start; margin-top: 4px; }
 .ls-deal-note { font-size: var(--fs-small) !important; color: var(--ink-3) !important; }
-/* ── KATEGORIFLISE MED FOTO (som kronborgmarinebaadudstyr.dk, men kantet) ── */
-.ls-cattile-photo {
-  position: relative; display: block; aspect-ratio: 1 / 1.05; overflow: hidden;
-  background: var(--paper); box-shadow: var(--sh-card); text-decoration: none; color: var(--ink);
-}
-.ls-cattile-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
-.ls-cattile-photo:hover img { transform: scale(1.04); }
-.ls-cattile-photo-label {
-  position: absolute; left: 10px; right: 10px; bottom: 10px;
-  background: rgba(255,255,255,.88); padding: 8px 10px 9px; text-align: center;
-  display: flex; flex-direction: column; gap: 2px;
-}
-.ls-cattile-photo-name {
-  font-family: var(--serif); font-weight: 700; font-size: var(--fs-small); letter-spacing: 1px; text-transform: uppercase; line-height: 1.3;
-}
-.ls-cattile-photo-count { font-size: var(--fs-small); color: var(--ink-3); }
-.ls-cattile-photo:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .ls-cattile-photo img { transition: none; } }

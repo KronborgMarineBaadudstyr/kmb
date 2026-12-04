@@ -23,7 +23,7 @@ export default async function CategoryPage({ params, searchParams }: {
   if (category) {
     return (
       <CategoryListing
-        title={category.name} description={category.description} filter={[category.spellings]} filterKeys={[category.name]}
+        title={category.name} description={category.description} image={category.image_url} filter={[category.spellings]} filterKeys={[category.name]}
         base={`/kategorier/${category.slug}`} subTiles={category.subcategories.filter(s => s.count > 0)} sp={sp}
       />
     )
