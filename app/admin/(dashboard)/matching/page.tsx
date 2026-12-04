@@ -293,6 +293,130 @@ const TABS: { key: TabKey; label: string; status?: string; method?: string; conf
   { key: 'rejected',  label: 'Afvist',                  status: 'rejected'       },
 ]
 
+// ── Arbejdstempo: hvilke kort er "klar" til at blive bekræftet i ét hug ──
+// Klar = Samme EAN, oprettes som samme vare (ikke varianter), og forhåndsvisningen har ingen fejl
+// (navn, kategori fra vores træ, vejl. pris). Lignende navn og varianter kræver altid et blik på kortet.
+function defaultVariantMode(g: MatchGroup): boolean {
+  return g.create_as === 'variants' || (!g.create_as && (g.match_method === 'variant' || g.match_method === 'parent_sku'))
+}
+function groupPreview(g: MatchGroup) {
+  return planPreview({
+    members: g.members.map(m => ({ id: m.id, supplier_id: m.supplier_id, supplierName: m.suppliers?.name ?? '', normalized_name: m.normalized_name, normalized_ean: m.normalized_ean, raw_data: m.raw_data ?? {} })),
+    name: g.suggested_name ?? '', mode: 'same', attrsOf: () => [],
+    category: g.category_suggestion?.category ?? null, subcategory: g.category_suggestion?.subcategory ?? null,
+  })
+}
+function isReadyGroup(g: MatchGroup): boolean {
+  return g.status === 'pending_review' && g.match_method === 'ean' && g.members.length > 1 && !defaultVariantMode(g)
+    && !groupPreview(g).issues.some(i => i.level === 'fejl')
+}
+
+function BulkConfirmPanel({ groups, onUpdate, onClose, onDone }: {
+  groups: MatchGroup[]
+  onUpdate: (id: string, patch: GroupPatch) => Promise<string | null>
+  onClose: () => void
+  onDone: () => void
+}) {
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(groups.map(g => g.id)))
+  const [running, setRunning] = useState(false)
+  const [doneCount, setDoneCount] = useState(0)
+  const [errors, setErrors] = useState<{ name: string; error: string }[]>([])
+  const [finished, setFinished] = useState(false)
+
+  async function run() {
+    const todo = groups.filter(g => picked.has(g.id))
+    setRunning(true); setDoneCount(0); setErrors([])
+    let i = 0
+    // Fire ad gangen — hver bekræftelse gemmer også kategorien som lært regel
+    async function worker() {
+      while (i < todo.length) {
+        const g = todo[i++]
+        const err = await onUpdate(g.id, {
+          status: 'confirmed', suggested_name: g.suggested_name ?? '', member_ids: g.members.map(m => m.id),
+          create_as: 'same', category: g.category_suggestion!.category, subcategory: g.category_suggestion!.subcategory,
+        })
+        if (err) setErrors(e => [...e, { name: g.suggested_name ?? g.id, error: err }])
+        setDoneCount(n => n + 1)
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()])
+    setRunning(false); setFinished(true)
+  }
+
+  const n = picked.size
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center p-4 overflow-y-auto" role="dialog" aria-modal="true">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl my-8">
+        <div className="px-5 py-4 border-b border-gray-200">
+          <h3 className="text-lg font-bold text-gray-900">Bekræft {groups.length} klare forslag</h3>
+          <p className="text-sm text-gray-500 mt-0.5">
+            Samme EAN hos flere leverandører, oprettes som ét produkt med navn og placering som vist. Tjek kategorierne —
+            dit valg huskes for leverandørkategorien, så næste import placerer af sig selv. Fjern fluebenet ved dem, du vil se nærmere på.
+          </p>
+        </div>
+        <div className="max-h-[60vh] overflow-y-auto">
+          <table className="w-full text-sm">
+            <thead className="sticky top-0 bg-gray-50 text-xs text-gray-500 text-left">
+              <tr>
+                <th className="px-3 py-2 w-8">
+                  <input type="checkbox" aria-label="Vælg alle" checked={n === groups.length} disabled={running || finished}
+                    onChange={e => setPicked(e.target.checked ? new Set(groups.map(g => g.id)) : new Set())} />
+                </th>
+                <th className="px-2 py-2">Produkt</th>
+                <th className="px-2 py-2">Placering</th>
+                <th className="px-2 py-2 text-right">Pris</th>
+                <th className="px-2 py-2 text-right">Komplet</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {groups.map(g => {
+                const pv = groupPreview(g)
+                const s = g.category_suggestion
+                const lbl = s ? SOURCE_LABEL[s.source] : null
+                return (
+                  <tr key={g.id} className={picked.has(g.id) ? '' : 'opacity-50'}>
+                    <td className="px-3 py-2 align-top">
+                      <input type="checkbox" aria-label={`Vælg ${g.suggested_name ?? ''}`} checked={picked.has(g.id)} disabled={running || finished}
+                        onChange={e => setPicked(p => { const x = new Set(p); if (e.target.checked) x.add(g.id); else x.delete(g.id); return x })} />
+                    </td>
+                    <td className="px-2 py-2 align-top">
+                      <div className="font-medium text-gray-900">{g.suggested_name}</div>
+                      <div className="text-xs text-gray-400">{pv.suppliers.join(' · ')}{pv.ean ? ` · EAN ${pv.ean}` : ''}</div>
+                    </td>
+                    <td className="px-2 py-2 align-top text-gray-700">
+                      {s?.category}{s?.subcategory ? ` › ${s.subcategory}` : ''}
+                      {lbl && <span className={`ml-1.5 text-[11px] px-1 py-0.5 rounded border ${lbl.cls}`}>{lbl.text}</span>}
+                    </td>
+                    <td className="px-2 py-2 align-top text-right tabular-nums text-gray-700">{fmtPrice(pv.price)}</td>
+                    <td className="px-2 py-2 align-top text-right tabular-nums text-gray-500" title={pv.issues.map(x => x.text).join('\n')}>{pv.ready} %</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="px-5 py-3 border-t border-gray-200 flex flex-wrap items-center gap-3">
+          {!finished ? (
+            <button onClick={run} disabled={running || n === 0}
+              className="px-4 py-2 text-sm bg-green-700 text-white rounded-lg hover:bg-green-800 disabled:opacity-40">
+              {running ? `Bekræfter… ${doneCount} / ${n}` : `Bekræft ${n} valgte`}
+            </button>
+          ) : (
+            <button onClick={onDone} className="px-4 py-2 text-sm bg-gray-900 text-white rounded-lg hover:bg-gray-700">Luk og hent næste</button>
+          )}
+          {!running && !finished && <button onClick={onClose} className="px-4 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50">Annullér</button>}
+          {finished && <span className="text-sm text-green-700">{doneCount - errors.length} bekræftet{errors.length ? `, ${errors.length} fejlede` : ''} — produkterne oprettes, når pipelinen kører (Kør pipeline)</span>}
+          {errors.length > 0 && (
+            <ul className="w-full text-xs text-red-700 list-disc pl-5">
+              {errors.slice(0, 10).map((e, k) => <li key={k}>{e.name}: {e.error}</li>)}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ── Group Card ──
 // Placering i shoppen: kun vores kategoritræ. Admins valg gemmes på gruppen og som regel for leverandørkategorien,
 // så næste import placerer varer fra samme leverandørkategori af sig selv.
@@ -355,7 +479,7 @@ function GroupCard({
   const [sub, setSub] = useState(group.category_suggestion?.subcategory ?? '')
   const [editName,        setEditName]        = useState(() => {
     // Variant-grupper: start med det fælles navn (uden størrelse/farve), hvis forslaget bare er én af varernes navne
-    const variantDefault = group.create_as === 'variants' || (!group.create_as && (group.match_method === 'variant' || group.match_method === 'parent_sku'))
+    const variantDefault = defaultVariantMode(group)
     const base = variantDefault && group.members.length > 1 ? inferVariantSetup(group.members, attrDefs).base : ''
     const s = group.suggested_name ?? ''
     return base && (!s.trim() || group.members.some(m => m.normalized_name === s)) ? base : s
@@ -1195,6 +1319,10 @@ export default function MatchingPage() {
   const [page,       setPage]       = useState(1)
   const [loading,    setLoading]    = useState(true)
   const [activeTab,  setActiveTab]  = useState<TabKey>('high')
+  const [suppliers,  setSuppliers]  = useState<{ id: string; name: string }[]>([])
+  const [supplierFilter, setSupplierFilter] = useState('')
+  const [show, setShow] = useState<'alle' | 'mangler' | 'klar'>('alle')
+  const [bulkOpen, setBulkOpen] = useState(false)
 
   const tabConfig = TABS.find(t => t.key === activeTab) ?? TABS[0]
 
@@ -1211,6 +1339,7 @@ export default function MatchingPage() {
     if (tabConfig.confidence) params.set('confidence', tabConfig.confidence)
     if (tabConfig.method)     params.set('method',     tabConfig.method)
     if (activeTab === 'all')  params.set('status', 'pending_review')
+    if (supplierFilter)       params.set('supplier', supplierFilter)
 
     const res  = await fetch(`/api/matching/groups?${params}`)
     const json = await res.json()
@@ -1219,8 +1348,15 @@ export default function MatchingPage() {
     setTotal(json.total ?? 0)
     setTotalPages(json.total_pages ?? 1)
     if (json.stats) setStats(json.stats)
+    if (json.suppliers) setSuppliers(json.suppliers)
     setLoading(false)
-  }, [activeTab, page, tabConfig.status, tabConfig.confidence, tabConfig.method])
+  }, [activeTab, page, tabConfig.status, tabConfig.confidence, tabConfig.method, supplierFilter])
+
+  // Filtre på den hentede side (kategori/klar beregnes af forslag + forhåndsvisning)
+  const pendingOnPage = groups.filter(g => g.status === 'pending_review')
+  const missingCat = pendingOnPage.filter(g => !g.category_suggestion)
+  const readyGroups = useMemo(() => groups.filter(isReadyGroup), [groups])
+  const shown = show === 'mangler' ? missingCat : show === 'klar' ? readyGroups : groups
 
   useEffect(() => { fetchGroups() }, [fetchGroups])
 
@@ -1289,6 +1425,24 @@ export default function MatchingPage() {
           </div>
         )}
 
+        {/* Fremdrift: hvor meget af arbejdet er gjort */}
+        {stats && (() => {
+          const reviewed = stats.confirmed + stats.created + stats.rejected
+          const all = reviewed + stats.pending
+          const pct = all ? Math.round(reviewed / all * 100) : 0
+          return all > 0 ? (
+            <div className="mb-3 max-w-3xl">
+              <div className="flex justify-between text-xs text-gray-500 mb-1">
+                <span><strong className="text-gray-800">{reviewed.toLocaleString('da-DK')}</strong> af {all.toLocaleString('da-DK')} forslag gennemgået</span>
+                <span className="tabular-nums">{pct} %</span>
+              </div>
+              <div className="h-2 rounded-full bg-gray-100 overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Gennemgået">
+                <div className="h-full bg-emerald-500 transition-all" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          ) : null
+        })()}
+
       </div>
 
       {/* Filter tabs — bliver stående øverst, når man scroller i listen */}
@@ -1308,7 +1462,7 @@ export default function MatchingPage() {
             return (
               <button
                 key={tab.key}
-                onClick={() => { setActiveTab(tab.key); setPage(1) }}
+                onClick={() => { setActiveTab(tab.key); setPage(1); setShow('alle') }}
                 className={`px-4 py-1.5 transition-colors whitespace-nowrap flex items-center gap-1.5 ${
                   isActive ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-50'
                 }`}
@@ -1329,12 +1483,47 @@ export default function MatchingPage() {
             )
           })}
         </div>
+        <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
+          <select value={supplierFilter} onChange={e => { setSupplierFilter(e.target.value); setPage(1) }}
+            aria-label="Leverandør" className="px-2 py-1 border border-gray-300 rounded bg-white text-gray-700">
+            <option value="">Alle leverandører</option>
+            {suppliers.map(sp => <option key={sp.id} value={sp.id}>{sp.name}</option>)}
+          </select>
+          {tabConfig.status === 'pending_review' && ([
+            ['alle',    `Alle på siden (${groups.length})`],
+            ['mangler', `Mangler kategori (${missingCat.length})`],
+            ['klar',    `Klar til bekræftelse (${readyGroups.length})`],
+          ] as const).map(([k, label]) => (
+            <button key={k} onClick={() => setShow(k)}
+              className={`px-2.5 py-1 rounded-full border ${show === k ? 'bg-gray-900 text-white border-gray-900' : 'border-gray-300 text-gray-600 hover:bg-gray-50'}`}>
+              {label}
+            </button>
+          ))}
+          {readyGroups.length > 0 && (
+            <button onClick={() => setBulkOpen(true)}
+              className="ml-auto px-3 py-1 rounded-lg bg-green-700 text-white hover:bg-green-800"
+              title="Samme EAN, samme vare, og forhåndsvisningen har ingen fejl (navn, kategori, pris)">
+              ✓ Bekræft {readyGroups.length} klare…
+            </button>
+          )}
+        </div>
       </div>
+
+      {bulkOpen && (
+        <BulkConfirmPanel groups={readyGroups} onUpdate={handleUpdate}
+          onClose={() => setBulkOpen(false)}
+          onDone={() => { setBulkOpen(false); setShow('alle'); fetchGroups() }} />
+      )}
 
       {/* ── List ── */}
       <div className="flex-1 px-6 py-4">
         {loading ? (
           <div className="text-center text-gray-400 py-16">Henter grupper...</div>
+        ) : groups.length > 0 && shown.length === 0 ? (
+          <div className="text-center text-gray-400 py-16">
+            <div className="font-medium text-gray-500 mb-1">{show === 'klar' ? 'Ingen klare forslag på denne side' : 'Alle forslag på denne side har en kategori'}</div>
+            <button onClick={() => setShow('alle')} className="text-sm underline">Vis alle på siden</button>
+          </div>
         ) : groups.length === 0 ? (
           <div className="text-center text-gray-400 py-16">
             <div className="text-2xl mb-2">🎯</div>
@@ -1343,7 +1532,7 @@ export default function MatchingPage() {
           </div>
         ) : (
           <div className="space-y-3 max-w-5xl">
-            {groups.map(g => (
+            {shown.map(g => (
               <GroupCard
                 key={`${g.id}-${attrDefs.length}`}
                 group={g}
