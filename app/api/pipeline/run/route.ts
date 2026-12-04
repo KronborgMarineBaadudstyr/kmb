@@ -4,6 +4,7 @@ import { normalizeCategory, buildDedupeMap } from '@/lib/standard-categories'
 import { loadCategories, normalizeCategoryFromDB, buildDedupMapFromDB } from '@/lib/db-categories'
 import { PipelineRun } from '@/lib/pipeline-run'
 import { requireAdmin } from '@/lib/api-admin'
+import { runAutoConfirm } from '@/lib/auto-confirm'
 
 export const dynamic    = 'force-dynamic'
 export const maxDuration = 300
@@ -83,57 +84,22 @@ export async function GET() {
         }
       })
 
+      // Vigtigste først: solgt i butikken + pris pr. forslag (migration 076 — fejler stille før den er kørt)
+      await supabase.rpc('refresh_match_group_priority').then(() => undefined, () => undefined)
       send({ stage: 'matching', status: 'done', message: 'Matching-motor færdig' })
       await run.updateStep('matching', { status: 'done', detail: `${summary.groups_created} grupper oprettet` })
 
       // ── STEP 3: Auto-confirm EAN groups ────────────────────────
-      send({ stage: 'auto_confirm', status: 'running', message: 'Auto-bekræfter EAN-grupper…' })
-      await run.updateStep('auto_confirm', { status: 'running', message: 'Auto-bekræfter EAN-grupper…' })
+      send({ stage: 'auto_confirm', status: 'running', message: 'Bekræfter sikre forslag med lært kategori…' })
+      await run.updateStep('auto_confirm', { status: 'running', message: 'Bekræfter sikre forslag med lært kategori…' })
 
-      // EAN is a definitive identifier — confirm all pending EAN groups without name-overlap checks
-      const eanGroupIds: string[] = []
-      const PAGE = 200
-      for (let p = 0; ; p++) {
-        const { data } = await supabase
-          .from('staging_match_groups')
-          .select('id')
-          .eq('match_method', 'ean')
-          .eq('status', 'pending_review')
-          .range(p * PAGE, p * PAGE + PAGE - 1)
-
-        if (!data || data.length === 0) break
-        for (const row of data) eanGroupIds.push(row.id)
-        if (data.length < PAGE) break
-      }
-
-      const BATCH = 200
-      for (let i = 0; i < eanGroupIds.length; i += BATCH) {
-        await supabase.from('staging_match_groups')
-          .update({ status: 'confirmed', notes: null })
-          .in('id', eanGroupIds.slice(i, i + BATCH))
-      }
-      const toConfirm = eanGroupIds
-
-      // Also auto-confirm single, variant and parent_sku groups (no ambiguity)
-      // parent_sku = supplier har eksplicit deklareret variant-relation (Palby MasterItemId, Kap-Horn parent SKU)
-      const { data: autoGroups } = await supabase
-        .from('staging_match_groups')
-        .select('id')
-        .in('match_method', ['single', 'variant', 'parent_sku'])
-        .eq('status', 'pending_review')
-
-      const singleAndVariantIds = (autoGroups ?? []).map((g: { id: string }) => g.id)
-      for (let i = 0; i < singleAndVariantIds.length; i += BATCH) {
-        await supabase.from('staging_match_groups')
-          .update({ status: 'confirmed', notes: null })
-          .in('id', singleAndVariantIds.slice(i, i + BATCH))
-      }
-
-      summary.auto_confirmed = toConfirm.length + singleAndVariantIds.length
+      // Kun forslag med lært placering og uden tvivl — se lib/auto-confirm.ts. Resten venter i Saml ens varer.
+      const ac = await runAutoConfirm(supabase)
+      summary.auto_confirmed = ac.ean + ac.parent_sku + ac.single
       send({
         stage: 'auto_confirm', status: 'done',
         confirmed: summary.auto_confirmed,
-        message: `${summary.auto_confirmed} grupper bekræftet (${toConfirm.length} EAN, ${singleAndVariantIds.length} enkelt/variant/parent-SKU)`,
+        message: `${summary.auto_confirmed} grupper bekræftet (${ac.ean} samme EAN og ${ac.parent_sku} leverandør-varianter med lært kategori, ${ac.single} enkeltvarer) — ${ac.needs_review} venter på dig`,
       })
       await run.updateStep('auto_confirm', { status: 'done', detail: `${summary.auto_confirmed} bekræftet` })
 
