@@ -18,7 +18,7 @@ export async function GET() {
   const supabase = createServiceClient()
   const [tree, rules, { data: suppliers }] = await Promise.all([
     loadCategories(supabase), loadCategoryRules(supabase),
-    supabase.from('suppliers').select('id, name').order('name'),
+    supabase.from('suppliers').select('id, name, sync_state').order('name'),
   ])
   const overview: OverviewRow[] = []
   let missing = false
@@ -38,8 +38,14 @@ export async function GET() {
   // Regler for leverandørkategorier, der ikke længere findes i importen, vises også (de kan fjernes)
   for (const r of ruleOf.values())
     rows.push({ supplier_id: r.supplier_id, supplier_category: r.supplier_category, items: 0, open_items: 0, examples: null, supplier_name: names.get(r.supplier_id) ?? '?', rule: r })
+  // Leverandører uden kategorier i filen (Scanmarine): vis filens kolonner fra seneste import
+  const feeds = (suppliers ?? []).flatMap(s => {
+    const st = (s.sync_state ?? {}) as { feed_columns?: string[]; feed_columns_at?: string }
+    return Array.isArray(st.feed_columns) && st.feed_columns.length ? [{ name: s.name as string, columns: st.feed_columns, at: st.feed_columns_at ?? null }] : []
+  })
   return NextResponse.json({
     migration_missing: missing,
+    feeds,
     tree: tree.map(c => ({ name: c.name, subcategories: (c.subcategories ?? []).map(s => s.name) })),
     rows,
   })

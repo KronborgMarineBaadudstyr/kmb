@@ -3,7 +3,7 @@ import { normalizeForMatching, matchingNumbers, numbersCompatible } from '@/lib/
 import { loadCategoryContext, suggestCategory, type CategoryChoice, type CategoryContext } from '@/lib/category-suggest'
 
 // Automatisk bekræftelse i pipelinen ("Kør pipeline" i Saml ens varer).
-// Kun forslag, hvor hverken varerne eller placeringen kræver et menneske:
+// Kun forslag, hvor hverken varerne eller kategorien kræver et menneske:
 //   • Samme EAN (samme vare) eller Varianter erklæret af leverandøren (parent_sku)
 //   • kategorien kommer fra en LÆRT regel (eller er valgt på kortet) — ikke et gæt ud fra nøgleord/varetype
 //   • reglen har automatisk bekræftelse slået til (Leverandørkategorier, supplier_category_map.auto_confirm)
@@ -44,7 +44,7 @@ export function decideAutoConfirm(g: AutoGroup, ctx: CategoryContext): AutoDecis
 
   const s = suggestCategory(name, g.members, ctx, g.category ? { category: g.category, subcategory: g.subcategory ?? null } : null)
   if (!s || (s.source !== 'valgt' && s.source !== 'lært'))
-    return { confirm: false, reason: 'Ingen lært placering — vælg kategori på kortet (huskes til næste gang)' }
+    return { confirm: false, reason: 'Ingen lært kategori — vælg kategori på kortet (huskes til næste gang)' }
   if (s.source === 'lært' && s.rule && ctx.noAuto.has(s.rule))
     return { confirm: false, reason: `Automatisk bekræftelse er slået fra for leverandørkategorien "${s.detail}"` }
   return { confirm: true, category: { category: s.category, subcategory: s.subcategory } }
