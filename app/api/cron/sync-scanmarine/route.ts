@@ -4,7 +4,7 @@ import { verifyCronRequest } from '@/lib/cron-auth'
 import { NextResponse } from 'next/server'
 
 export const dynamic    = 'force-dynamic'
-export const maxDuration = 120
+export const maxDuration = 300   // som de andre importer — 120 s var for lidt i dagtimerne
 
 export async function GET(request: Request) {
   if (!verifyCronRequest(request)) {

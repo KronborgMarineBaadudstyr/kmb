@@ -522,7 +522,7 @@ export default function SuppliersPage() {
                         return (
                           <div className="text-orange-600">
                             <span className="text-gray-400 w-28 inline-block">Ufuldført</span>
-                            Kørsel startet {fmtTime(started)} {recent ? 'kører måske stadig' : 'blev ikke færdig (fx stoppet af tidsgrænsen på 5 min)'}
+                            Kørsel startet {fmtTime(started)} {recent ? 'kører måske stadig (højst 5 min)' : 'blev ikke færdig — den blev stoppet, før den nåede at gemme sit resultat (sandsynligvis Vercels tidsgrænse på 5 min). Start den igen; sker det igen, så sig til'}
                           </div>
                         )
                       })()}
