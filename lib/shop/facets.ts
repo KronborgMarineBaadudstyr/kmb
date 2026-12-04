@@ -138,7 +138,8 @@ export async function loadFilterConfig(): Promise<FilterConfigRow[]> {
 }
 
 // Hele kategoriens varer (samme regler som shoppens produktliste) med pris, lager og egenskaber
-export async function loadFacetProducts(filter: string[], boat: BoatSlug | null, defs: FilterDef[]): Promise<{ products: FacetProduct[]; order: ReturnType<typeof toAttrOrder> }> {
+// filter: grupper af stavemåder — varen skal have mindst én fra hver gruppe (kategori og evt. underkategori)
+export async function loadFacetProducts(filter: string[][], boat: BoatSlug | null, defs: FilterDef[]): Promise<{ products: FacetProduct[]; order: ReturnType<typeof toAttrOrder> }> {
   const supabase = createServiceClient()
   const attrNames = defs.filter(d => !isBuiltin(d.key)).map(d => d.key)
   const wanted = new Map(attrNames.map(n => [norm(n), n]))
@@ -148,7 +149,8 @@ export async function loadFacetProducts(filter: string[], boat: BoatSlug | null,
     let q = supabase.from('products')
       .select(attrNames.length ? 'id, name, brand, sales_price, own_stock_quantity, attributes' : 'id, name, brand, sales_price, own_stock_quantity')
       .not('status', 'in', '(archived,rejected)').is('variant_of_product_id', null)
-      .contains('categories', filter).order('id').range(from, from + 999)
+      .order('id').range(from, from + 999)
+    for (const g of filter) q = q.overlaps('categories', g)
     if (boat) q = q.or(`boat_type.is.null,boat_type.neq.{${BOATS[boat].other}}`)
     const { data, error } = await q
     if (error) throw new Error(error.message)

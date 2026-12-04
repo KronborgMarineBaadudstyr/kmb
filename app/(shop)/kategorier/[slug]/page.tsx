@@ -23,7 +23,7 @@ export default async function CategoryPage({ params, searchParams }: {
   if (category) {
     return (
       <CategoryListing
-        title={category.name} description={category.description} filter={[category.name]} filterKeys={[category.name]}
+        title={category.name} description={category.description} filter={[category.spellings]} filterKeys={[category.name]}
         base={`/kategorier/${category.slug}`} subTiles={category.subcategories.filter(s => s.count > 0)} sp={sp}
       />
     )
@@ -41,5 +41,5 @@ export default async function CategoryPage({ params, searchParams }: {
   // Navne uden for vores træ (fx gamle leverandørkategorier på produkter) — vises stadig, men står ikke i oversigten
   const other = (await getCategoryCounts()).find(c => slugify(c.name) === slug)?.name
   if (!other) return <CategoryNotFound />
-  return <CategoryListing title={other} description={null} filter={[other]} filterKeys={[other]} base={`/kategorier/${slug}`} sp={sp} />
+  return <CategoryListing title={other} description={null} filter={[[other]]} filterKeys={[other]} base={`/kategorier/${slug}`} sp={sp} />
 }

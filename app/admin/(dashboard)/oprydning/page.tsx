@@ -5,7 +5,7 @@ import Link from 'next/link'
 
 // Oprydning af oprettede produkter (lib/product-cleanup.ts, migration 078)
 type Node = { name: string; subcategories: string[] }
-type Suggestion = { category: string; subcategory: string | null; source: 'regel' | 'nøgleord' } | null
+type Suggestion = { category: string; subcategory: string | null; source: 'stavemåde' | 'regel' | 'nøgleord' } | null
 type Foreign = { name: string; product_count: number; examples: string[]; suggestion: Suggestion }
 type Issue = 'no_category' | 'no_image' | 'no_description' | 'no_brand' | 'no_price'
 type Row = { id: string; name: string; internal_sku: string; status: string; categories: string[] | null; brand: string | null; sales_price: number | null }
@@ -60,8 +60,8 @@ function ForeignRow({ f, tree, onDone }: { f: Foreign; tree: Node[]; onDone: (ms
       <td className="px-3 py-2 align-top">
         <CategorySelect tree={tree} value={v} onChange={setV} disabled={busy} />
         {f.suggestion && v.c === f.suggestion.category && (v.s || null) === f.suggestion.subcategory && (
-          <span className={`ml-1.5 text-[11px] px-1 py-0.5 rounded border ${f.suggestion.source === 'regel' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-gray-50 text-gray-600 border-gray-200'}`}>
-            {f.suggestion.source === 'regel' ? 'Fra Leverandørkategorier' : 'Forslag ud fra nøgleord'}
+          <span className={`ml-1.5 text-[11px] px-1 py-0.5 rounded border ${f.suggestion.source !== 'nøgleord' ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-gray-50 text-gray-600 border-gray-200'}`}>
+            {f.suggestion.source === 'stavemåde' ? 'Samme navn, andre store/små bogstaver' : f.suggestion.source === 'regel' ? 'Fra Leverandørkategorier' : 'Forslag ud fra nøgleord'}
           </span>
         )}
         {err && <div className="text-xs text-red-700 mt-1">{err}</div>}
@@ -142,10 +142,10 @@ export default function CleanupPage() {
   useEffect(() => { if (tab === 'mangler' && !missing) loadRows() }, [tab, loadRows, missing])
 
   const done = (name: string) => (msg: string) => { setForeign(fs => fs.filter(f => f.name !== name)); setLog(l => [msg, ...l].slice(0, 8)) }
-  const fromRules = foreign.filter(f => f.suggestion?.source === 'regel')
+  const fromRules = foreign.filter(f => f.suggestion?.source === 'regel' || f.suggestion?.source === 'stavemåde')
 
   async function applyAllRules() {
-    if (!confirm(`Skift ${fromRules.length} kategorinavne til vores kategori efter dine regler fra Leverandørkategorier?`)) return
+    if (!confirm(`Skift ${fromRules.length} kategorinavne til vores kategori efter dine regler fra Leverandørkategorier og rettet stavemåde?`)) return
     let n = 0
     for (const f of fromRules) {
       setBulk(`${++n} / ${fromRules.length}: ${f.name}`)
@@ -187,7 +187,7 @@ export default function CleanupPage() {
             </p>
             {fromRules.length > 0 && (
               <button onClick={applyAllRules} disabled={!!bulk} className="ml-auto px-3 py-1.5 text-xs rounded-lg bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-50">
-                {bulk ?? `Brug alle ${fromRules.length} forslag fra Leverandørkategorier`}
+                {bulk ?? `Brug alle ${fromRules.length} sikre forslag (stavemåde + Leverandørkategorier)`}
               </button>
             )}
           </div>
