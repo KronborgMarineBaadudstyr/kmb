@@ -60,6 +60,7 @@ export type ImportCursor = {
   updated:    number
   staged:     number
   skipped:    number
+  unchanged?: number         // uændrede varer (kun "sidst set" opdateret) — lib/importers/batch-writer.ts
   errors:     number
   error_log:  string[]
   started_at: string         // sættes af trackImport
