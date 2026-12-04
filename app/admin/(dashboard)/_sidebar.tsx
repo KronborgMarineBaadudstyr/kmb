@@ -40,6 +40,7 @@ const navEntries: NavEntry[] = [
     { href: '/admin/suppliers',      label: 'Leverandører',        icon: '🏭' },
     { href: '/admin/changes',        label: 'Import-ændringer',    icon: '📋' },
     { href: '/admin/matching',       label: 'Saml ens varer',      icon: '🔗' },
+    { href: '/admin/matching/kategorier', label: 'Leverandørkategorier', icon: '🗂️' },
     { href: '/admin/staging',        label: 'Nye varer',           icon: '✚' },
     { href: '/admin/auto-log',       label: 'Automatik-log',       icon: '🤖' },
   ]},
@@ -84,8 +85,12 @@ export default function SidebarClient({ admin }: { admin: { email: string; role:
     router.push('/login')
   }
 
+  const allHrefs = entries.flatMap(e => isGroup(e) ? e.items.map(i => i.href) : [e.href])
+  const under = (href: string) => pathname === href || pathname.startsWith(href + '/')
+  // Mest præcise menupunkt vinder (Leverandørkategorier ligger under /admin/matching)
   function isActive(href: string) {
-    return href === '/admin' ? pathname === '/admin' : pathname === href || pathname.startsWith(href + '/')
+    if (href === '/admin') return pathname === '/admin'
+    return under(href) && !allHrefs.some(h => h !== href && h.startsWith(href + '/') && under(h))
   }
 
   function isOpen(g: NavGroup) {

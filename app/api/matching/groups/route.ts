@@ -5,6 +5,8 @@ import { loadCategoryContext, suggestCategory, supplierCategoryKey } from '@/lib
 
 export const dynamic = 'force-dynamic'
 
+let lastPriorityRefresh = 0
+
 // GET /api/matching/groups?status=pending_review&confidence=high&page=1&per_page=50
 export async function GET(request: Request) {
   const denied = await requireAdmin(); if (denied) return denied
@@ -13,6 +15,7 @@ export async function GET(request: Request) {
   const confidence = url.searchParams.get('confidence') || ''
   const method     = url.searchParams.get('method')     || ''
   const supplierId = url.searchParams.get('supplier')   || ''   // kun grupper med en vare fra denne leverandør
+  const sort       = url.searchParams.get('sort')       || 'important'
   const page       = Math.max(1,   parseInt(url.searchParams.get('page')     || '1',  10))
   const perPage    = Math.min(100, parseInt(url.searchParams.get('per_page') || '50', 10))
   const from       = (page - 1) * perPage
@@ -21,28 +24,43 @@ export async function GET(request: Request) {
   const supabase = createServiceClient()
 
   // Fetch groups
-  let query = supabase
-    .from('staging_match_groups')
-    .select(supplierId ? '*, supplier_product_staging!inner(supplier_id)' : '*', { count: 'exact' })
-    .order('supplier_count', { ascending: false })
-    .order('created_at', { ascending: false })
-    .range(from, to)
-
-  if (supplierId)       query = query.eq('supplier_product_staging.supplier_id', supplierId)
-  if (status !== 'all') query = query.eq('status', status)
-  if (confidence)       query = query.eq('match_confidence', confidence)
-  if (method) {
-    // method kan være kommasepareret: 'variant,parent_sku'
-    const methods = method.split(',').map(m => m.trim()).filter(Boolean)
-    if (methods.length === 1) query = query.eq('match_method', methods[0])
-    else                      query = query.in('match_method', methods)
-  } else {
-    // Skjul enkelt-leverandør grupper fra matchning-UI — de kræver ikke manuel gennemgang
-    query = query.gt('supplier_count', 1)
+  // Vigtigste først: solgt i butikken (varer endnu ikke oprettet) → flest leverandører → højeste pris (migration 076).
+  // Prioriteten genberegnes højst hvert 10. minut pr. server og af pipelinen.
+  let important = sort === 'important'
+  if (important && page === 1 && Date.now() - lastPriorityRefresh > 10 * 60_000) {
+    const { error } = await supabase.rpc('refresh_match_group_priority')
+    if (error) important = false   // før migration 076
+    else lastPriorityRefresh = Date.now()
+  }
+  const build = (imp: boolean) => {
+    let q = supabase
+      .from('staging_match_groups')
+      .select(supplierId ? '*, supplier_product_staging!inner(supplier_id)' : '*', { count: 'exact' })
+    if (imp) q = q.order('sold_qty', { ascending: false }).order('supplier_count', { ascending: false }).order('max_price', { ascending: false, nullsFirst: false })
+    else if (sort === 'newest') q = q.order('created_at', { ascending: false })
+    else q = q.order('supplier_count', { ascending: false })
+    q = q.order('created_at', { ascending: false }).order('id').range(from, to)
+    if (supplierId)       q = q.eq('supplier_product_staging.supplier_id', supplierId)
+    if (status !== 'all') q = q.eq('status', status)
+    if (confidence)       q = q.eq('match_confidence', confidence)
+    if (method) {
+      // method kan være kommasepareret: 'variant,parent_sku'
+      const methods = method.split(',').map(m => m.trim()).filter(Boolean)
+      if (methods.length === 1) q = q.eq('match_method', methods[0])
+      else                      q = q.in('match_method', methods)
+    } else {
+      // Skjul enkelt-leverandør grupper fra matchning-UI — de kræver ikke manuel gennemgang
+      q = q.gt('supplier_count', 1)
+    }
+    return q
+  }
+  const runQuery = async () => {
+    const r = await build(important)
+    return r.error && important ? build(false) : r   // sold_qty findes først efter migration 076
   }
 
   const [{ data: rawGroups, error: gErr, count }, { data: supplierRows }] = await Promise.all([
-    query,
+    runQuery(),
     supabase.from('suppliers').select('id, name').order('name'),
   ])
   if (gErr) return NextResponse.json({ error: gErr.message }, { status: 500 })

@@ -12,7 +12,8 @@ import { assignFromDB, loadCategories, type DBCategory } from '@/lib/db-categori
 
 export type CategoryChoice = { category: string; subcategory: string | null }
 export type CategorySource = 'valgt' | 'lært' | 'nøgleord' | 'varetype'
-export type CategorySuggestion = (CategoryChoice & { source: CategorySource; detail?: string }) | null
+// rule = `${supplier_id}|${leverandørkategori}` for en lært regel (bruges til auto_confirm-tjek)
+export type CategorySuggestion = (CategoryChoice & { source: CategorySource; detail?: string; rule?: string }) | null
 
 export type SuggestMember = { supplier_id: string; raw_data: Record<string, unknown> | null }
 type ProductTypeRule = { keywords: string[] | null; our_category: string | null; our_subcategory: string | null }
@@ -21,14 +22,19 @@ export type CategoryContext = {
   tree:   DBCategory[]
   types:  ProductTypeRule[]
   maps:   Map<string, CategoryChoice>    // `${supplier_id}|${leverandørkategori}` → vores
+  noAuto: Set<string>                    // regler, hvor automatisk bekræftelse er slået fra (migration 076)
 }
 
-// Leverandørens kategori-sti fra staging-rådata, fx ["Ankring", "Kæder"] → "Ankring > Kæder"
+// Leverandørens kategori-sti fra staging-rådata, fx ["Ankring", "Kæder"] → "Ankring > Kæder".
+// Palby sender kun katalognumre (catalog_node_ids) → "Katalog 12,44". Scanmarine sender ingen kategori.
+// Samme regel i SQL: supplier_category_key() (migration 076) — ret begge steder.
 export function supplierCategoryKey(raw: Record<string, unknown> | null | undefined): string | null {
   const c = raw?.categories
   const parts = Array.isArray(c) ? c.map(x => String(x ?? '').trim()).filter(Boolean)
     : typeof c === 'string' && c.trim() ? [c.trim()] : []
-  return parts.length ? parts.join(' > ') : null
+  if (parts.length) return parts.join(' > ')
+  const nodes = raw?.catalog_node_ids
+  return typeof nodes === 'string' && nodes.trim() ? `Katalog ${nodes.trim()}` : null
 }
 
 // Er (kategori, underkategori) en del af vores træ? Returnerer den rensede udgave eller null.
@@ -50,7 +56,7 @@ export function suggestCategory(
     const key = supplierCategoryKey(m.raw_data)
     const hit = key ? ctx.maps.get(`${m.supplier_id}|${key}`) : undefined
     const ok = hit ? validChoice(ctx.tree, hit.category, hit.subcategory) : null
-    if (ok) return { ...ok, source: 'lært', detail: key! }
+    if (ok) return { ...ok, source: 'lært', detail: key!, rule: `${m.supplier_id}|${key}` }
   }
 
   const kw = assignFromDB(name, ctx.tree)
@@ -73,13 +79,35 @@ export async function loadCategoryContext(supabase: SupabaseClient): Promise<Cat
   const [tree, typesRes, mapRes] = await Promise.all([
     loadCategories(supabase),
     supabase.from('product_types').select('keywords, our_category, our_subcategory'),
-    supabase.from('supplier_category_map').select('supplier_id, supplier_category, category, subcategory').limit(10000),
+    loadCategoryRules(supabase),
   ])
   const maps = new Map<string, CategoryChoice>()
-  // Tabellen findes først efter migration 075 — uden den er der bare ingen lærte regler
-  for (const r of (mapRes.error ? [] : mapRes.data ?? []) as { supplier_id: string; supplier_category: string; category: string; subcategory: string | null }[])
-    maps.set(`${r.supplier_id}|${r.supplier_category}`, { category: r.category, subcategory: r.subcategory })
-  return { tree, types: (typesRes.data ?? []) as ProductTypeRule[], maps }
+  const noAuto = new Set<string>()
+  for (const r of mapRes) {
+    const k = `${r.supplier_id}|${r.supplier_category}`
+    maps.set(k, { category: r.category, subcategory: r.subcategory })
+    if (r.auto_confirm === false) noAuto.add(k)
+  }
+  return { tree, types: (typesRes.data ?? []) as ProductTypeRule[], maps, noAuto }
+}
+
+export type CategoryRule = { supplier_id: string; supplier_category: string; category: string; subcategory: string | null; auto_confirm: boolean; updated_at?: string | null; updated_by?: string | null }
+
+// Alle lærte regler. Tabellen findes først efter migration 075 (ingen regler), auto_confirm efter 076 (= til).
+export async function loadCategoryRules(supabase: SupabaseClient): Promise<CategoryRule[]> {
+  const out: CategoryRule[] = []
+  let cols = 'supplier_id, supplier_category, category, subcategory, auto_confirm, updated_at, updated_by'
+  for (let from = 0; ; from += 1000) {
+    let res = await supabase.from('supplier_category_map').select(cols).order('supplier_category').range(from, from + 999)
+    if (res.error && cols.includes('auto_confirm')) {
+      cols = 'supplier_id, supplier_category, category, subcategory, updated_at, updated_by'
+      res = await supabase.from('supplier_category_map').select(cols).order('supplier_category').range(from, from + 999)
+    }
+    if (res.error) return out
+    const rows = (res.data ?? []) as unknown as CategoryRule[]
+    for (const r of rows) out.push({ ...r, auto_confirm: r.auto_confirm !== false })
+    if (rows.length < 1000) return out
+  }
 }
 
 // Gem admins valg som regel for hver leverandørkategori i gruppen — næste import/matching bruger den.

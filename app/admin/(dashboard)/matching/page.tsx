@@ -42,6 +42,8 @@ type MatchGroup = {
   // Kategori i vores træ (lib/category-suggest.ts) — valgt / lært / nøgleord / varetype, aldrig leverandørens
   category_suggestion?: { category: string; subcategory: string | null; source: 'valgt' | 'lært' | 'nøgleord' | 'varetype'; detail?: string } | null
   supplier_categories?: string[]
+  sold_qty?:  number            // migration 076: stk. solgt i butikken/på fakturaer af varer, der ikke er oprettet endnu
+  max_price?: number | null
 }
 
 type CategoryNode = { name: string; subcategories: string[] }
@@ -50,6 +52,11 @@ type GroupPatch = {
   suggested_name?: string; status?: string; bad_ean_supplier_ids?: string[]; member_ids?: string[]
   create_as?: 'same' | 'variants'; member_attributes?: Record<string, VariantAttr[]>
   category?: string | null; subcategory?: string | null
+}
+
+type CardActions = {
+  confirm: () => Promise<boolean>; reject: () => Promise<boolean>
+  togglePreview: () => void; toggleMembers: () => void; setMode: (m: 'same' | 'variants') => void
 }
 
 type Stats = {
@@ -469,11 +476,17 @@ function GroupCard({
   onUpdate,
   attrDefs,
   categoryTree,
+  active = false,
+  onActivate,
+  registerActions,
 }: {
   group:    MatchGroup
   onUpdate: (id: string, patch: GroupPatch) => Promise<string | null>
   attrDefs: VariantAttributeDef[]     // fælles variant-egenskaber (Sortiment)
   categoryTree: CategoryNode[]
+  active?: boolean                    // valgt med tastaturet
+  onActivate?: () => void
+  registerActions?: (id: string, a: CardActions | null) => void
 }) {
   const [cat, setCat] = useState(group.category_suggestion?.category ?? '')
   const [sub, setSub] = useState(group.category_suggestion?.subcategory ?? '')
@@ -532,12 +545,12 @@ function GroupCard({
   const isSingle = group.match_method === 'single'
   const isEan    = group.match_method === 'ean'
 
-  async function handleConfirm() {
-    if (selectedIds.size === 0) { setMsg('Vælg mindst ét produkt'); return }
-    if (!cat) { setMsg('Vælg hvor varen skal ligge i shoppen (kategori)'); return }
+  async function handleConfirm(): Promise<boolean> {
+    if (selectedIds.size === 0) { setMsg('Vælg mindst ét produkt'); return false }
+    if (!cat) { setMsg('Vælg hvor varen skal ligge i shoppen (kategori)'); return false }
     if (mode === 'variants') {
-      if (!editName.trim()) { setMsg('Skriv produktnavnet (fælles for alle varianter)'); return }
-      if (missingAttrs.length > 0) { setMsg('Udfyld mindst én egenskab for hver variant'); return }
+      if (!editName.trim()) { setMsg('Skriv produktnavnet (fælles for alle varianter)'); return false }
+      if (missingAttrs.length > 0) { setMsg('Udfyld mindst én egenskab for hver variant'); return false }
     }
     setLoading(true)
     setMsg(null)
@@ -551,19 +564,22 @@ function GroupCard({
         : undefined,
       category: cat, subcategory: sub || null,
     })
-    if (err) { setMsg(`Fejl: ${err}`); setLoading(false); return }
+    if (err) { setMsg(`Fejl: ${err}`); setLoading(false); return false }
     setMsg(mode === 'variants' ? `Bekræftet — oprettes som ét produkt med ${variantCount} varianter` : 'Bekræftet')
     setShowMembers(false)
     setLoading(false)
+    return true
   }
 
-  async function handleRejectClick() {
+  // true = afvist med det samme; false = EAN-kortet viser først valget af leverandører med forkert EAN
+  async function handleRejectClick(): Promise<boolean> {
     // EAN-grupper: vis markerings-UI så admin kan notere fejl-EAN leverandører
     if (isEan && group.members.length > 1) {
       setRejectMode(true)
-    } else {
-      await confirmReject([])
+      return false
     }
+    await confirmReject([])
+    return true
   }
 
   async function confirmReject(badSupplierIds: string[]) {
@@ -580,6 +596,27 @@ function GroupCard({
 
   const isActioned = group.status === 'rejected' || group.status === 'product_created' || group.status === 'confirmed'
 
+  // Tastaturgenveje: siden kalder kortets handlinger via en stabil indgang (seneste udgave ligger i ref'en)
+  const actionsRef = useRef<CardActions | null>(null)
+  actionsRef.current = isActioned ? null : {
+    confirm: handleConfirm, reject: handleRejectClick,
+    togglePreview: () => setShowPreview(v => !v), toggleMembers: () => setShowMembers(v => !v),
+    setMode: (m) => { if (group.members.length > 1) chooseMode(m) },
+  }
+  useEffect(() => {
+    if (!registerActions) return
+    registerActions(group.id, {
+      confirm: () => actionsRef.current?.confirm() ?? Promise.resolve(false),
+      reject: () => actionsRef.current?.reject() ?? Promise.resolve(false),
+      togglePreview: () => actionsRef.current?.togglePreview(),
+      toggleMembers: () => actionsRef.current?.toggleMembers(),
+      setMode: (m) => actionsRef.current?.setMode(m),
+    })
+    return () => registerActions(group.id, null)
+  }, [group.id, registerActions])
+  const rootRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (active) rootRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [active])
+
   return (
     <>
       {detailMember && (
@@ -589,7 +626,8 @@ function GroupCard({
         />
       )}
 
-      <div className="border rounded-lg bg-white overflow-hidden border-gray-200">
+      <div ref={rootRef} onMouseDown={onActivate} data-group-id={group.id}
+        className={`border rounded-lg bg-white overflow-hidden scroll-mt-28 ${active ? 'border-blue-500 ring-2 ring-blue-200' : 'border-gray-200'}`}>
         <div className="px-4 py-3 flex items-start gap-3">
           <div className="flex-1 min-w-0">
             {/* Header row */}
@@ -625,6 +663,12 @@ function GroupCard({
               <span className="text-xs px-2 py-0.5 rounded-full border bg-blue-50 text-blue-700 border-blue-200">
                 {group.supplier_count} {group.supplier_count === 1 ? 'leverandør' : 'leverandører'}
               </span>
+              {(group.sold_qty ?? 0) > 0 && (
+                <span className="text-xs px-2 py-0.5 rounded-full border bg-amber-50 text-amber-800 border-amber-200"
+                  title="Solgt i butikken eller på fakturaer, selvom varen endnu ikke er oprettet — derfor står den øverst">
+                  🛒 Solgt {group.sold_qty!.toLocaleString('da-DK')} stk.
+                </span>
+              )}
               {group.suggested_ean && (
                 <span className="text-xs font-mono text-gray-400">EAN: {group.suggested_ean}</span>
               )}
@@ -634,7 +678,7 @@ function GroupCard({
             </div>
 
             {/* Auto-confirm failure reason */}
-            {group.notes && group.status === 'pending_review' && group.match_method === 'ean' && (
+            {group.notes && group.status === 'pending_review' && (group.match_method === 'ean' || group.match_method === 'parent_sku') && (
               <div className="mb-2 flex items-start gap-1.5 text-xs text-orange-700 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2">
                 <span className="shrink-0 mt-0.5">⚠️</span>
                 <span><span className="font-medium">Ikke auto-bekræftet:</span> {group.notes}</span>
@@ -1323,6 +1367,7 @@ export default function MatchingPage() {
   const [supplierFilter, setSupplierFilter] = useState('')
   const [show, setShow] = useState<'alle' | 'mangler' | 'klar'>('alle')
   const [bulkOpen, setBulkOpen] = useState(false)
+  const [sort, setSort] = useState<'important' | 'suppliers' | 'newest'>('important')
 
   const tabConfig = TABS.find(t => t.key === activeTab) ?? TABS[0]
 
@@ -1340,6 +1385,7 @@ export default function MatchingPage() {
     if (tabConfig.method)     params.set('method',     tabConfig.method)
     if (activeTab === 'all')  params.set('status', 'pending_review')
     if (supplierFilter)       params.set('supplier', supplierFilter)
+    params.set('sort', sort)
 
     const res  = await fetch(`/api/matching/groups?${params}`)
     const json = await res.json()
@@ -1350,13 +1396,81 @@ export default function MatchingPage() {
     if (json.stats) setStats(json.stats)
     if (json.suppliers) setSuppliers(json.suppliers)
     setLoading(false)
-  }, [activeTab, page, tabConfig.status, tabConfig.confidence, tabConfig.method, supplierFilter])
+  }, [activeTab, page, tabConfig.status, tabConfig.confidence, tabConfig.method, supplierFilter, sort])
 
   // Filtre på den hentede side (kategori/klar beregnes af forslag + forhåndsvisning)
   const pendingOnPage = groups.filter(g => g.status === 'pending_review')
   const missingCat = pendingOnPage.filter(g => !g.category_suggestion)
   const readyGroups = useMemo(() => groups.filter(isReadyGroup), [groups])
   const shown = show === 'mangler' ? missingCat : show === 'klar' ? readyGroups : groups
+
+  // ── Tastaturgenveje: J/K vælg kort, Enter bekræft, X afvis, P forhåndsvisning, V varer, 1/2 samme vare/varianter ──
+  const [activeId, setActiveId] = useState<string | null>(null)
+  // Hjælpen vises fra start, til man lukker den (huskes i browseren)
+  const [showKeys, setShowKeysState] = useState(true)
+  useEffect(() => { try { if (localStorage.getItem('kmb_match_keys') === 'skjul') setShowKeysState(false) } catch {} }, [])
+  const setShowKeys = useCallback((v: boolean | ((x: boolean) => boolean)) => setShowKeysState(prev => {
+    const next = typeof v === 'function' ? v(prev) : v
+    try { localStorage.setItem('kmb_match_keys', next ? 'vis' : 'skjul') } catch {}
+    return next
+  }), [])
+  const actions = useRef(new Map<string, CardActions>())
+  const registerActions = useCallback((id: string, a: CardActions | null) => {
+    if (a) actions.current.set(id, a); else actions.current.delete(id)
+  }, [])
+  const shownRef = useRef(shown); shownRef.current = shown
+  const activeRef = useRef(activeId); activeRef.current = activeId
+  const busyRef = useRef(false)
+  const pageRef = useRef({ page, totalPages }); pageRef.current = { page, totalPages }
+  useEffect(() => { setActiveId(null) }, [activeTab, page, show, supplierFilter, sort])
+
+  useEffect(() => {
+    // Næste ventende kort efter id (bruges også når kortet forsvinder fra et filter efter bekræftelse)
+    const nextPendingAfter = (id: string | null, startIdx: number) => {
+      const list = shownRef.current
+      let i = id ? list.findIndex(g => g.id === id) : -1
+      i = i >= 0 ? i + 1 : Math.max(0, startIdx)
+      for (; i < list.length; i++) if (list[i].status === 'pending_review') return list[i].id
+      return null
+    }
+    function onKey(e: KeyboardEvent) {
+      if (bulkOpen || e.metaKey || e.ctrlKey || e.altKey) return
+      const t = e.target as HTMLElement | null
+      const typing = !!t && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
+        || (t.tagName === 'INPUT' && !['checkbox', 'radio'].includes((t as HTMLInputElement).type)))
+      if (typing) { if (e.key === 'Escape') t!.blur(); return }
+      if ((t?.tagName === 'BUTTON' || t?.tagName === 'INPUT' || t?.tagName === 'A') && (e.key === 'Enter' || e.key === ' ')) return
+      const list = shownRef.current
+      const idx = list.findIndex(g => g.id === activeRef.current)
+      const key = e.key.toLowerCase()
+      if (key === 'j' || key === 'k') {
+        e.preventDefault()
+        const n = key === 'j' ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx < 0 ? 0 : idx - 1)
+        if (list[n]) setActiveId(list[n].id)
+        if (key === 'j' && idx === list.length - 1 && pageRef.current.page < pageRef.current.totalPages) setPage(p => p + 1)
+        return
+      }
+      if (e.key === '?') { setShowKeys(v => !v); return }
+      if (e.key === 'Escape') { setActiveId(null); return }
+      const id = activeRef.current; const a = id ? actions.current.get(id) : undefined
+      if (!id || !a) return
+      if (e.key === 'Enter' || key === 'x') {
+        e.preventDefault()
+        if (busyRef.current) return
+        busyRef.current = true
+        ;(e.key === 'Enter' ? a.confirm() : a.reject()).then(done => {
+          if (done) setActiveId(nextPendingAfter(id, idx))
+        }).finally(() => { busyRef.current = false })
+        return
+      }
+      if (key === 'p') a.togglePreview()
+      else if (key === 'v') a.toggleMembers()
+      else if (key === '1') a.setMode('same')
+      else if (key === '2') a.setMode('variants')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [bulkOpen, setShowKeys])
 
   useEffect(() => { fetchGroups() }, [fetchGroups])
 
@@ -1383,7 +1497,10 @@ export default function MatchingPage() {
         <ImportFlow className="mb-4" />
         <div className="flex items-baseline justify-between gap-4">
           <h2 className="text-xl font-bold text-gray-900 mb-0.5">Saml ens varer</h2>
-          <Link href="/admin/matching/oprettede" className="text-xs text-gray-500 hover:text-red-700 hover:underline whitespace-nowrap">Slet oprettede produkter…</Link>
+          <span className="flex gap-4 whitespace-nowrap text-xs">
+            <Link href="/admin/matching/kategorier" className="text-blue-600 hover:underline">🗂️ Leverandørkategorier</Link>
+            <Link href="/admin/matching/oprettede" className="text-gray-500 hover:text-red-700 hover:underline">Slet oprettede produkter…</Link>
+          </span>
         </div>
         <p className="text-sm text-gray-500 mb-2">Trin 3: Systemet har fundet varer, der ser ud til at være den samme vare hos flere leverandører. Sig ja, hvis de hører sammen — så bliver de til ét produkt i kataloget med flere leverandører.</p>
         <details className="group text-sm bg-blue-50 border border-blue-100 rounded-lg px-4 py-2 mb-4 leading-relaxed">
@@ -1398,6 +1515,9 @@ export default function MatchingPage() {
               <li>✕ <strong>Afvis</strong> — de hører ikke sammen. Varerne kommer videre til trin 4.</li>
               <li>☑️ Fjern fluebenet ved en vare, der ikke passer ind i gruppen, før du bekræfter.</li>
             </ul>
+            <p>⌨️ Du kan arbejde med <strong>tastaturet</strong>: <kbd>J</kbd>/<kbd>K</kbd> skifter kort, <kbd>Enter</kbd> bekræfter, <kbd>X</kbd> afviser, <kbd>P</kbd> viser forhåndsvisningen. Tast <kbd>?</kbd> for alle genveje.</p>
+            <p>Forslagene står med de <strong>vigtigste først</strong>: varer, der er solgt i butikken (🛒), selvom de ikke er oprettet endnu, derefter flest leverandører og højeste pris.</p>
+            <p>Under <a href="/admin/matching/kategorier" className="underline font-medium">Leverandørkategorier</a> placerer du en hel leverandørkategori på én gang. Har en vare en lært placering og samme EAN, bekræfter pipelinen den selv, medmindre du har slået det fra for kategorien.</p>
             <p>Fanerne viser, <em>hvorfor</em> varerne er foreslået: <strong>Samme EAN</strong> (stregkode — næsten altid rigtigt), <strong>Lignende navn</strong> (tjek efter) og <strong>Varianter</strong>. Varer uden noget match finder du under <a href="/admin/staging" className="underline font-medium">Nye varer</a>.</p>
           </div>
         </details>
@@ -1489,6 +1609,13 @@ export default function MatchingPage() {
             <option value="">Alle leverandører</option>
             {suppliers.map(sp => <option key={sp.id} value={sp.id}>{sp.name}</option>)}
           </select>
+          <select value={sort} onChange={e => { setSort(e.target.value as typeof sort); setPage(1) }}
+            aria-label="Sortering" className="px-2 py-1 border border-gray-300 rounded bg-white text-gray-700"
+            title="Vigtigste først: varer solgt i butikken står øverst, derefter flest leverandører og højeste pris">
+            <option value="important">Vigtigste først</option>
+            <option value="suppliers">Flest leverandører</option>
+            <option value="newest">Nyeste</option>
+          </select>
           {tabConfig.status === 'pending_review' && ([
             ['alle',    `Alle på siden (${groups.length})`],
             ['mangler', `Mangler kategori (${missingCat.length})`],
@@ -1499,6 +1626,9 @@ export default function MatchingPage() {
               {label}
             </button>
           ))}
+          <button onClick={() => setShowKeys(v => !v)} className="text-gray-500 hover:text-gray-800 px-1.5" title="Tastaturgenveje (tast ?)">
+            ⌨️ Tastatur
+          </button>
           {readyGroups.length > 0 && (
             <button onClick={() => setBulkOpen(true)}
               className="ml-auto px-3 py-1 rounded-lg bg-green-700 text-white hover:bg-green-800"
@@ -1508,6 +1638,17 @@ export default function MatchingPage() {
           )}
         </div>
       </div>
+
+      {showKeys && (
+        <div className="sticky top-[88px] z-10 mx-6 mt-2 max-w-5xl bg-gray-900 text-gray-100 text-xs rounded-lg px-4 py-2.5 flex flex-wrap gap-x-5 gap-y-1.5 items-center shadow">
+          {([['J', 'næste kort'], ['K', 'forrige'], ['Enter', 'bekræft'], ['X', 'afvis'], ['P', 'forhåndsvisning'], ['V', 'vis/skjul varer'],
+            ['1', 'samme vare'], ['2', 'varianter'], ['Esc', 'slip kortet / forlad et felt'], ['?', 'vis/skjul denne hjælp']] as const).map(([k, t]) => (
+            <span key={k} className="whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-white/15 border border-white/20 font-mono">{k}</kbd> {t}</span>
+          ))}
+          <span className="text-gray-400">Efter bekræft/afvis springer den til næste kort. Klik på et kort for at vælge det.</span>
+          <button onClick={() => setShowKeys(false)} className="ml-auto text-gray-400 hover:text-white">Luk</button>
+        </div>
+      )}
 
       {bulkOpen && (
         <BulkConfirmPanel groups={readyGroups} onUpdate={handleUpdate}
@@ -1539,6 +1680,9 @@ export default function MatchingPage() {
                 onUpdate={handleUpdate}
                 attrDefs={attrDefs}
                 categoryTree={categoryTree}
+                active={g.id === activeId}
+                onActivate={() => setActiveId(g.id)}
+                registerActions={registerActions}
               />
             ))}
           </div>
