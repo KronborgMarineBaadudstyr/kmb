@@ -137,6 +137,8 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 
 **Livstegn:** `trackImport()` gemmer `sync_state.<kind>_heartbeat` (start, del, fase, behandlet/i alt) ved start og hvert 15. sek, og fjerner det, når delen er færdig. Leverandører viser en blå boks pr. type, der tæller op live med fremdriftsbjælke (livstegn < 60 sek; siden henter status hvert 5. sek, mens noget kører; produktimport altid øverst) eller "Stoppet" med hvor langt den nåede — ingen gæt ud fra tiden. Alle cron-ruter svarer straks 202 og kører i `after()` (`backgroundCronImport()` i `lib/import-chain.ts`), så knapperne ikke venter (før: "Fejl: 504").
 
+**Fejlbeskeder:** en opdelt kørsel, der ikke er færdig, har sine fejl i `products_cursor.error_log`, en færdig i `last_import_errors` (alle opdelte importører, også Kap-Horn). "Se fejl" på Leverandører samler dem efter type (varenr./id skjules) med antal.
+
 **Fasetider:** sammendraget har `timing` for seneste del (`fetch_s` hent og læs fil, `prep_s` opslag + første batch, `items_s`, `items`) — vises under statusboksen, så man kan se, hvor tiden går i en opdelt kørsel.
 
 **Registrering af kørsler:** alle `/api/import/*` og `/api/cron/*` går gennem `trackImport()` (`lib/import-run.ts`), som gemmer `sync_state.last_run_started_at` ved start og `last_import_summary` + `last_products_summary`/`last_stock_summary` (resultat, kilde manuel/automatisk, varighed) ved slut — før done/error sendes til browseren. Leverandører (`/admin/suppliers`) viser automatiske tider læst fra `vercel.json` (`lib/cron-schedule.ts` — nye cron-ruter skal tilføjes i `ROUTES` dér), seneste kørsel pr. type og "Ufuldført" hvis en kørsel startede uden at blive færdig (fx Vercels tidsgrænse). Leverandørens `sync_interval_hours` bruges ikke til visning.

@@ -278,6 +278,7 @@ export async function importKapHorn(
     const importStart = resume ? new Date(resume.started_at) : new Date()
     let processed = resume?.processed ?? 0, matched = resume?.matched ?? 0, staged  = resume?.staged ?? 0
     let updated   = resume?.updated   ?? 0, skipped = resume?.skipped ?? 0, errors  = resume?.errors ?? 0
+    const errorLog: string[] = [...(resume?.error_log ?? [])]
 
     const clock = batchClock(deadline)
     for (let i = 0; i < products.length; i += BATCH) {
@@ -286,7 +287,7 @@ export async function importKapHorn(
         onProgress({
           stage: 'partial', total, processed, matched, staged, updated, skipped, errors,
           message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} behandlet — fortsætter i næste del...`,
-          cursor: { after_sku: skuOf(products[i - 1]), processed, matched, updated, staged, skipped, errors, error_log: resume?.error_log ?? [], started_at: '', chunk: 0 },
+          cursor: { after_sku: skuOf(products[i - 1]), processed, matched, updated, staged, skipped, errors, error_log: errorLog, started_at: '', chunk: 0 },
         })
         return
       }
@@ -381,7 +382,7 @@ export async function importKapHorn(
             const { error } = await supabase.from('product_suppliers')
               .update({ ...supplierData, priority: existing.priority, supplier_stock_updated_at: new Date().toISOString() })
               .eq('id', existing.id)
-            if (error) { errors++ } else {
+            if (error) { errors++; errorLog.push(`update ps sku=${sku}: ${error.message}`) } else {
               updated++
               await Promise.all([
                 supplierImages.length > 0 ? syncImagesToProduct(match.productId, supplierImages, 'kaphorn', supabase) : Promise.resolve(),
@@ -397,7 +398,7 @@ export async function importKapHorn(
           } else {
             const { error } = await supabase.from('product_suppliers')
               .insert({ ...supplierData, product_id: match.productId, variant_id: match.variantId, priority: 1 })
-            if (error) { errors++ } else {
+            if (error) { errors++; errorLog.push(`insert ps sku=${sku}: ${error.message}`) } else {
               matched++
               await Promise.all([
                 supplierImages.length > 0 ? syncImagesToProduct(match.productId, supplierImages, 'kaphorn', supabase) : Promise.resolve(),
@@ -463,7 +464,7 @@ export async function importKapHorn(
           const { error } = stagingRow
             ? await supabase.from('supplier_product_staging').update(stagingUpsert).eq('id', stagingRow.id)
             : await supabase.from('supplier_product_staging').insert(stagingUpsert)
-          if (error) errors++; else staged++
+          if (error) { errors++; errorLog.push(`staging sku=${sku}: ${error.message}`) } else staged++
         }
 
         processed++
@@ -477,7 +478,7 @@ export async function importKapHorn(
 
     // Fletter ind i sync_state (før blev hele sync_state overskrevet med udgaven fra kørslens start)
     await supabase.from('suppliers').update({ last_synced_at: new Date().toISOString() }).eq('id', SUPPLIER_ID)
-    await mergeSyncState(SUPPLIER_ID, { last_product_sync: new Date().toISOString() })
+    await mergeSyncState(SUPPLIER_ID, { last_product_sync: new Date().toISOString(), last_import_errors: errorLog.slice(0, 500) })
 
     await flagRecentlyImportedForReview(SUPPLIER_ID, importStart, supabase)
 

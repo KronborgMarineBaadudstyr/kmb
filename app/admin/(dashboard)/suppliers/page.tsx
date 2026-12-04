@@ -284,8 +284,28 @@ function DuplicatesPanel({ supplier, onSaved }: { supplier: Supplier; onSaved: (
   )
 }
 
+// Fejlbeskeder for en kørsel: en opdelt kørsel, der ikke er færdig, har dem i cursoren (lib/import-run.ts);
+// en færdig kørsel i last_import_errors. Før viste en opdelt kørsel ingen (eller en tidligere kørsels) fejl.
+function errorLogFor(s: Supplier, sum: ImportSummary): string[] {
+  const cursor = s.sync_state?.products_cursor as { error_log?: unknown } | null | undefined
+  const log = sum.stage === 'partial' ? cursor?.error_log : s.sync_state?.last_import_errors
+  return Array.isArray(log) ? log.filter((e): e is string => typeof e === 'string') : []
+}
+
+// Samme fejl for mange varer samles: "update ps sku=123: timeout" og "… sku=456: timeout" tælles som én type
+function groupErrors(errors: string[]): { text: string; count: number; example: string }[] {
+  const groups = new Map<string, { text: string; count: number; example: string }>()
+  for (const e of errors) {
+    const text = e.replace(/\b(sku|ean|id)=[^\s:,]+/gi, '$1=…').replace(/"[^"]{0,80}"/g, '"…"').replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, '…')
+    const g = groups.get(text)
+    if (g) g.count++; else groups.set(text, { text, count: 1, example: e })
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count)
+}
+
 function ErrorLogPopover({ errors }: { errors: string[] }) {
   const [open, setOpen] = useState(false)
+  const groups = groupErrors(errors)
   return (
     <span className="relative inline-block align-middle ml-1">
       <button onClick={() => setOpen(v => !v)} className="underline text-red-500 text-xs hover:text-red-700">
@@ -293,8 +313,12 @@ function ErrorLogPopover({ errors }: { errors: string[] }) {
       </button>
       {open && (
         <div className="absolute z-50 left-0 top-6 w-[520px] max-h-72 overflow-y-auto bg-white border border-red-200 rounded shadow-lg p-3 text-xs font-mono text-gray-700">
-          {errors.map((e, i) => (
-            <div key={i} className="border-b border-gray-100 py-1 break-words">{i + 1}. {e}</div>
+          <div className="font-sans text-gray-500 mb-1.5">{errors.length.toLocaleString('da-DK')} fejlbeskeder{errors.length >= 500 ? ' (de første 500)' : ''} — samlet efter type:</div>
+          {groups.map((g, i) => (
+            <div key={i} className="border-b border-gray-100 py-1 break-words">
+              <strong className="text-red-600">{g.count}×</strong> {g.count > 1 ? g.text : g.example}
+              {g.count > 1 && <div className="text-gray-400">fx {g.example}</div>}
+            </div>
           ))}
         </div>
       )}
@@ -825,8 +849,8 @@ export default function SuppliersPage() {
                       {sum.errors > 0 && (
                         <span className="text-red-500">
                           Fejl: <strong>{sum.errors}</strong>
-                          {sum.kind !== 'stock' && Array.isArray(s.sync_state?.last_import_errors) && (s.sync_state.last_import_errors as string[]).length > 0 && (
-                            <ErrorLogPopover errors={s.sync_state.last_import_errors as string[]} />
+                          {sum.kind !== 'stock' && errorLogFor(s, sum).length > 0 && (
+                            <ErrorLogPopover errors={errorLogFor(s, sum)} />
                           )}
                         </span>
                       )}
