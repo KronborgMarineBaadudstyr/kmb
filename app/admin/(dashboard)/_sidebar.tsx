@@ -29,6 +29,7 @@ const navEntries: NavEntry[] = [
   ]},
 
   { href: '/admin/products',         label: 'Produkter',           icon: '📦' },
+  { href: '/admin/oprydning',        label: 'Oprydning',           icon: '🧹' },
   { href: '/admin/pricing',          label: 'Prissætning',         icon: '💰' },
   { href: '/admin/tilbud',           label: 'Tilbud & kampagner',  icon: '🏷' },
   { href: '/admin/inventory',        label: 'Lagerbeholdning',     icon: '📊' },
