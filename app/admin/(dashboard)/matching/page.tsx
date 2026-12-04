@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { classifyWord, canonicalValue, type VariantAttributeDef } from '@/lib/variant-attributes'
 import Link from 'next/link'
 import { ImportFlow } from '../_import-flow'
+import { HelpBox } from '../_help'
 import { planPreview } from '@/lib/match-preview'
 import { ShopPreview, PreviewSummary } from './_shop-preview'
 
@@ -1503,11 +1504,7 @@ export default function MatchingPage() {
           </span>
         </div>
         <p className="text-sm text-gray-500 mb-2">Trin 3: Systemet har fundet varer, der ser ud til at være den samme vare hos flere leverandører. Sig ja, hvis de hører sammen — så bliver de til ét produkt i kataloget med flere leverandører.</p>
-        <details className="group text-sm bg-blue-50 border border-blue-100 rounded-lg px-4 py-2 mb-4 leading-relaxed">
-          <summary className="cursor-pointer font-medium text-blue-800 list-none flex items-center gap-1.5 select-none">
-            <span className="transition-transform group-open:rotate-90">▸</span> Hvad gør du her?
-          </summary>
-          <div className="text-blue-700 mt-1.5 space-y-1.5">
+        <HelpBox className="mb-4">
             <p>Hvert kort er et <strong>forslag</strong> om, at nogle leverandørvarer er den samme vare (eller varianter af den, fx samme fender i flere størrelser eller farver).</p>
             <ul className="list-none space-y-0.5">
               <li>🟰 / 🔀 Vælg først, om det er <strong>samme vare</strong> (fra flere leverandører) eller <strong>varianter</strong> (samme produkt i fx forskellige størrelser eller farver). Ved varianter angiver du, hvad der adskiller dem.</li>
@@ -1519,8 +1516,7 @@ export default function MatchingPage() {
             <p>Forslagene står med de <strong>vigtigste først</strong>: varer, der er solgt i butikken (🛒), selvom de ikke er oprettet endnu, derefter flest leverandører og højeste pris.</p>
             <p>Under <a href="/admin/matching/kategorier" className="underline font-medium">Leverandørkategorier</a> vælger du kategori for en hel leverandørkategori på én gang. Har en vare en lært kategori og samme EAN, bekræfter pipelinen den selv, medmindre du har slået det fra for kategorien.</p>
             <p>Fanerne viser, <em>hvorfor</em> varerne er foreslået: <strong>Samme EAN</strong> (stregkode — næsten altid rigtigt), <strong>Lignende navn</strong> (tjek efter) og <strong>Varianter</strong>. Varer uden noget match finder du under <a href="/admin/staging" className="underline font-medium">Nye varer</a>.</p>
-          </div>
-        </details>
+        </HelpBox>
 
         {/* Pipeline panel */}
         <PipelinePanel onDone={fetchGroups} />
