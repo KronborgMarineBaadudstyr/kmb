@@ -116,7 +116,7 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 - `073_supplier_ordering.sql` — `suppliers.ordering` jsonb: bestillingsoplysninger pr. leverandør (portal-link, kundenr., bestillings-e-mail/-telefon, frist, leveringstid, minimumsordre, fragtfri-grænse, noter) — redigeres på Indkøb ✅ kørt
 - `074_product_sales_counts.sql` — `product_sales_counts(uuid[])`: salg (linjer + ordrer) pr. produkt i ét gennemløb af ordrerne — bruges af Slet oprettede produkter (uden den vises salg som "?") ✅ kørt
 - `075_category_learning.sql` — `supplier_category_map` (leverandørkategori → vores kategori, lært af admins valg) + `staging_match_groups.category/subcategory` ✅ kørt
-- `076_category_overview_priority.sql` — `supplier_category_map.auto_confirm`, `supplier_category_key()` (= `supplierCategoryKey()` i TS — ret begge), `supplier_category_overview()`, `staging_match_groups.sold_qty/max_price` + `sku_key()` + `refresh_match_group_priority()` (vigtigste først)
+- `076_category_overview_priority.sql` — indeholder også 075 (tabellen fandtes ikke i databasen) + `supplier_category_map.auto_confirm`, `supplier_category_key()` (= `supplierCategoryKey()` i TS — ret begge), `supplier_category_overview()`, `staging_match_groups.sold_qty/max_price` + `sku_key()` + `refresh_match_group_priority()` (vigtigste først)
 - `077_palby_catalog_numbers.sql` — `supplier_category_keys()` (= `supplierCategoryKeys()` i TS — ret begge): Palbys katalognumre er hver sin leverandørkategori ("Katalog 44"), `supplier_category_overview()` bruger den; sletter regler på hele kombinationer ("Katalog 12,44")
 
 ## Cron Jobs (vercel.json — tider i UTC; dansk tid = +1 om vinteren, +2 om sommeren)
