@@ -273,6 +273,7 @@ export async function trackImport<P extends ProgressLike>(
     return {
       started_at: startedAt, part_started_at: now, at: new Date().toISOString(), chunk, source: opts.source,
       stage: p?.stage ?? 'starting', message: p?.message ?? '', processed: p?.processed ?? 0, total: p?.total ?? 0,
+      matched: p?.matched ?? 0, updated: p?.updated ?? 0, staged: p?.staged ?? 0, errors: p?.errors ?? 0,
     }
   }
   let last: P | null = null

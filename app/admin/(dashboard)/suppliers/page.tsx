@@ -91,7 +91,7 @@ function getSummaries(s: Supplier): ImportSummary[] {
 
 // Livstegn fra en kørende import (lib/import-run.ts: <kind>_heartbeat, gemmes hvert 15. sek). Fjernes, når delen er
 // færdig. Er det mere end 60 sek gammelt, kører funktionen ikke længere — så ved vi det, i stedet for at gætte.
-type Heartbeat = { started_at: string; part_started_at: string; at: string; chunk: number; source?: 'manual' | 'cron'; stage: string; message: string; processed: number; total: number }
+type Heartbeat = { started_at: string; part_started_at: string; at: string; chunk: number; source?: 'manual' | 'cron'; stage: string; message: string; processed: number; total: number; matched?: number; updated?: number; staged?: number; errors?: number }
 const HEARTBEAT_DEAD_MS = 60_000
 function heartbeatOf(s: Supplier, kind: 'products' | 'stock'): { hb: Heartbeat; alive: boolean; ageSec: number } | null {
   const hb = s.sync_state?.[`${kind}_heartbeat`] as Heartbeat | null | undefined
@@ -102,6 +102,47 @@ function heartbeatOf(s: Supplier, kind: 'products' | 'stock'): { hb: Heartbeat; 
 const progressText = (hb: Heartbeat) => hb.total > 0
   ? `${hb.processed.toLocaleString('da-DK')} af ${hb.total.toLocaleString('da-DK')} varer`
   : ({ connecting: 'forbinder til leverandøren', fetching: 'henter filen', downloading: 'henter filen', parsing: 'læser filen', starting: 'starter' } as Record<string, string>)[hb.stage] ?? hb.stage
+
+// Én boks pr. type i fast rækkefølge: produktimport, så lageropdatering (+ gamle sammendrag uden type)
+function statusBoxes(s: Supplier): { kind: 'products' | 'stock' | null; sum: ImportSummary | null }[] {
+  const sums = getSummaries(s)
+  return [
+    ...(['products', 'stock'] as const).map(kind => ({ kind, sum: sums.find(x => x.kind === kind) ?? null })),
+    ...sums.filter(x => !x.kind).map(sum => ({ kind: null, sum })),
+  ]
+}
+
+function LiveBox({ kind, live }: { kind: 'products' | 'stock'; live: { hb: Heartbeat; ageSec: number } }) {
+  const { hb, ageSec } = live
+  const pct = hb.total > 0 ? Math.min(100, Math.round(hb.processed / hb.total * 100)) : 0
+  return (
+    <div className="mt-3 first-of-type:mt-4 border-t border-gray-100 pt-3 text-xs rounded px-3 py-2 text-blue-900 bg-blue-50">
+      <div className="flex items-center justify-between mb-1 gap-3 flex-wrap">
+        <span className="font-medium">
+          ⏳ {RUN_LABEL[kind]} kører nu{hb.chunk > 1 ? ` — del ${hb.chunk}` : ''}
+          <span className="font-normal text-blue-700/70">{hb.source && ` · ${SOURCE_LABEL[hb.source]}`}</span>
+        </span>
+        <span className="text-blue-700/70">startet {fmtTime(hb.started_at)} · livstegn for {ageSec} sek siden</span>
+      </div>
+      {hb.total > 0 && (
+        <div className="w-full bg-blue-100 rounded-full h-1.5 mb-1.5">
+          <div className="h-1.5 rounded-full bg-blue-500 transition-all duration-700" style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      <div className="flex gap-4 flex-wrap">
+        <span><strong>{progressText(hb)}</strong>{hb.total > 0 && ` (${pct} %)`}</span>
+        {kind === 'products'
+          ? <>
+              <span>Matchet: <strong>{hb.matched ?? 0}</strong></span>
+              <span>Opdateret: <strong>{hb.updated ?? 0}</strong></span>
+              <span>Til gennemgang: <strong>{hb.staged ?? 0}</strong></span>
+            </>
+          : <span>Lager opdateret: <strong>{hb.updated ?? 0}</strong></span>}
+        {(hb.errors ?? 0) > 0 && <span className="text-red-600">Fejl: <strong>{hb.errors}</strong></span>}
+      </div>
+    </div>
+  )
+}
 
 // Hvorfor en opdelt kørsel gik i stå — lib/import-chain.ts gemmer i sync_state.products_chain, om næste del blev startet
 type ChainNote = { ok: boolean; host?: string; status?: number; tries?: string[]; at: string }
@@ -442,12 +483,12 @@ export default function SuppliersPage() {
         <p>Normalt skal du ikke gøre noget her: hver nat henter systemet varer, priser og lager fra alle leverandører. Siden er til at <strong>holde øje</strong> med, at det sker.</p>
         <ul className="list-none space-y-0.5">
           <li>✓ <strong>Grå boks</strong> — seneste kørsel gik godt. Tallene viser, hvor mange varer der blev opdateret, matchet til vores produkter eller sendt til gennemgang.</li>
-          <li>⏳ <strong>Kører nu</strong> (blå linje) — importen kører på serveren lige nu. Den sender et livstegn hvert 15. sekund med hvor langt den er nået, og siden opdaterer sig selv. Stopper livstegnene, står der <strong>Stoppet</strong> og hvor langt den nåede.</li>
-          <li>⏳ <strong>Gul boks</strong> — en stor import kører i dele á ca. 3½ minut (Vercel tillader højst 5 min pr. kald). Hver del fortsætter, hvor den forrige slap.</li>
+          <li>⏳ <strong>Blå boks</strong> — importen kører på serveren lige nu. Den sender et livstegn hvert 15. sekund med hvor langt den er nået, og boksen tæller op af sig selv. Stopper livstegnene, står der <strong>Stoppet</strong> og hvor langt den nåede.</li>
+          <li>⏳ <strong>Gul boks</strong> — en stor import kører i dele á ca. 3½ minut (Vercel tillader højst 5 min pr. kald) og er mellem to dele. Hver del fortsætter, hvor den forrige slap.</li>
           <li>⚠ <strong>Orange boks</strong> — kørslen gik i stå undervejs. Boksen siger hvorfor; tryk <strong>Fortsæt herfra</strong> for at køre resten nu.</li>
           <li>✗ <strong>Rød boks</strong> — kørslen fejlede (fx forkert login eller leverandørens fil mangler). Fejlbeskeden står i boksen.</li>
         </ul>
-        <p><strong>Produktimport</strong> (varer og priser) og <strong>lageropdatering</strong> er hver sin kørsel og har hver sin boks — en grøn lageropdatering siger ikke noget om, hvordan produktimporten gik.</p>
+        <p><strong>Produktimport</strong> (varer og priser) og <strong>lageropdatering</strong> er hver sin kørsel og har hver sin boks — produktimporten står altid øverst. Rækkefølgen siger ikke, hvad der er nyest; tidspunktet står til højre i boksen. En grøn lageropdatering siger ikke noget om, hvordan produktimporten gik.</p>
         <p><strong>Importér produkter</strong> / <strong>Opdatér lager</strong> starter samme import som om natten, på serveren — du kan godt lukke siden imens. Palbys <em>Fuld opdatering</em> henter hele lagerfilen i stedet for kun ændringerne.</p>
         <p><strong>Varenumre flere gange i filen</strong>: står det samme varenummer flere gange hos leverandøren, bruges kun én linje. Kræver det dit valg, står det i en gul boks under leverandøren.</p>
         <p><strong>Prioritet</strong> (pilene): leverandør nr. 1 foretrækkes, når en vare fås hos flere — fx til indkøb og til hvis vejl. pris vi følger.</p>
@@ -539,14 +580,8 @@ export default function SuppliersPage() {
                         // Livstegn (lib/import-run.ts): kører den nu, eller stoppede den uden at blive færdig?
                         const live = heartbeatOf(s, kind)
                         if (!live || importing === s.id) return null
-                        const { hb, alive, ageSec } = live
-                        if (alive) return (
-                          <div key={kind} className="text-blue-700">
-                            <span className="text-gray-400 w-28 inline-block">Kører nu</span>
-                            ⏳ {RUN_LABEL[kind]}{hb.chunk > 1 ? ` (del ${hb.chunk})` : ''}: {progressText(hb)}
-                            <span className="text-gray-400"> · startet {fmtTime(hb.part_started_at)} · livstegn for {ageSec} sek siden</span>
-                          </div>
-                        )
+                        const { hb, alive } = live
+                        if (alive) return null   // vises i statusboksen nedenfor
                         // En opdelt kørsel, der døde, vises i statusboksen nedenfor (med Fortsæt herfra)
                         if (kind === 'products' && s.sync_state?.products_cursor) return null
                         return (
@@ -722,9 +757,12 @@ export default function SuppliersPage() {
                   onSaved={st => setSuppliers(prev => prev.map(x => x.id === s.id ? { ...x, sync_state: st } : x))} />
 
                 {/* Seneste kørsler — fra DB (produkter og lager hver for sig), når ingen aktiv import i denne session */}
-                {lastImported !== s.id && importing !== s.id && getSummaries(s).map(sum => {
-                  // Kører den samme type nu (livstegn), står det under "Kører nu" — boksen viser den forrige kørsel
-                  if (sum.kind && heartbeatOf(s, sum.kind)?.alive && sum.stage === 'partial') return null
+                {lastImported !== s.id && importing !== s.id && statusBoxes(s).map(({ kind, sum: entry }) => {
+                  // Kører samme type nu (livstegn): boksen viser kørslen live og tæller op, mens siden henter status hvert 5. sek
+                  const live = kind ? heartbeatOf(s, kind) : null
+                  if (kind && live?.alive) return <LiveBox key={kind} kind={kind} live={live} />
+                  if (!entry) return null
+                  const sum = entry
                   // En opdelt kørsel gemmer status efter hver del, og næste del starter med det samme og sender livstegn.
                   // Intet levende livstegn 3 min efter = gået i stå.
                   const stalled = sum.stage === 'partial' && Date.now() - new Date(sum.timestamp).getTime() >= 3 * 60_000
