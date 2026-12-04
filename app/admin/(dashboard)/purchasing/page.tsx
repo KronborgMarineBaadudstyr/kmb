@@ -2,11 +2,13 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import {
   buildPurchaseList, buildOrderedList, markSupplierOrdered, undoOrdered, saveSupplierOrdering,
-  portalPaste, orderMailBody, type PurchaseGroup, type PurchaseLine, type PurchaseOrder,
+  portalPaste, orderMailBody, cancelStockRequests, receiveStockRequest, STOCK,
+  type PurchaseGroup, type PurchaseLine, type PurchaseOrder,
 } from '@/lib/purchasing'
 import { getCurrentAdmin } from '@/lib/admin-auth'
 import { ConfirmSubmit } from '../_confirm-submit'
 import { CopyButton } from './_copy-button'
+import { StockRequestForm } from './_stock-request'
 
 export const dynamic = 'force-dynamic'
 
@@ -47,6 +49,26 @@ async function undo(formData: FormData) {
   const r = await undoOrdered(ref)
   revalidatePath('/admin/purchasing')
   redirect(`/admin/purchasing?undone=${encodeURIComponent(ref)}${r.failed ? `&failed=${r.failed}` : ''}`)
+}
+
+// Fjern lagerbestillinger fra "Skal bestilles" (knappen ✕ ved "Lager N stk")
+async function cancelStock(ids: string) {
+  'use server'
+  if (!(await getCurrentAdmin())) redirect('/login')
+  await cancelStockRequests(ids.split(','))
+  revalidatePath('/admin/purchasing')
+  redirect('/admin/purchasing?removed=1')
+}
+
+// Lagerbestilling modtaget → lagt på eget lager
+async function receiveStock(formData: FormData) {
+  'use server'
+  const admin = await getCurrentAdmin()
+  if (!admin) redirect('/login')
+  const qty = Number(formData.get('qty'))
+  const err = await receiveStockRequest(String(formData.get('request') ?? ''), Number.isFinite(qty) && qty > 0 ? qty : null, admin.email)
+  revalidatePath('/admin/purchasing')
+  redirect(err ? `/admin/purchasing?err=${encodeURIComponent(err)}#bestilt` : '/admin/purchasing?received=1#bestilt')
 }
 
 async function saveOrdering(formData: FormData) {
@@ -226,6 +248,40 @@ function OrderCard({ o, supplierId }: { o: PurchaseOrder; supplierId: string | n
   )
 }
 
+// Varer til eget lager hos én leverandør (visningen Pr. ordre)
+function StockCard({ g }: { g: PurchaseGroup }) {
+  return (
+    <div className="border-t border-gray-100 px-4 py-3 grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-4">
+      <div className="text-sm">
+        <span className="font-semibold text-gray-900">Til eget lager</span>
+        <div className="mt-1.5"><span className="text-xs font-medium text-gray-700 bg-gray-100 border border-gray-200 rounded px-1.5 py-0.5">Bestil til butikken</span></div>
+      </div>
+      <table className="text-sm self-start">
+        <tbody>
+          {g.stock.map(l => (
+            <tr key={l.key}>
+              <td className="pr-3 py-0.5 text-right tabular-nums font-semibold text-gray-900 whitespace-nowrap">{l.qty} ×</td>
+              <td className="pr-3 py-0.5 text-gray-800">{l.name}{l.note && <span className="block text-xs text-gray-500">{l.note}</span>}</td>
+              <td className="py-0.5 font-mono text-xs text-gray-500 whitespace-nowrap">{l.supplier_sku ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {g.supplier_id && (
+        <form action={markOrdered} className="self-start flex flex-col gap-1.5 items-stretch">
+          <input type="hidden" name="supplier" value={g.supplier_id} />
+          <input type="hidden" name="order" value={STOCK} />
+          <input type="hidden" name="view" value="ordrer" />
+          <input name="supplier_ref" placeholder="Leverandørens ordrenr." className="border border-gray-300 rounded px-2 py-1 text-xs w-44" />
+          <ConfirmSubmit label="Markér lagervarer som bestilt" pendingLabel="Markerer…"
+            confirmText={`Markér varerne til eget lager hos ${g.supplier_name} som bestilt?`}
+            className="px-2.5 py-1 text-xs border border-gray-300 text-gray-700 rounded-md hover:bg-gray-50 font-medium disabled:opacity-40 whitespace-nowrap" />
+        </form>
+      )}
+    </div>
+  )
+}
+
 // Varerne hos én leverandør med flueben (alle valgt) — så det leverandøren ikke har, kan blive stående
 function LinesForm({ g }: { g: PurchaseGroup }) {
   return (
@@ -277,7 +333,18 @@ function LinesForm({ g }: { g: PurchaseGroup }) {
                   title={short ? 'Leverandøren har færre på lager end der skal bestilles' : undefined}>
                   {l.supplier_stock ?? '—'}
                 </td>
-                <td className="px-4 py-2 text-xs text-gray-500"><OrderLinks numbers={l.orders} /></td>
+                <td className="px-4 py-2 text-xs text-gray-500">
+                  <OrderLinks numbers={l.orders} />
+                  {l.stock_qty > 0 && (
+                    <div className={l.orders.length ? 'mt-0.5' : ''}>
+                      <span className="text-gray-700 bg-gray-100 rounded px-1.5 py-0.5" title={l.stock_sources.map(x => [x.note, x.by].filter(Boolean).join(' — ')).filter(Boolean).join('\n') || undefined}>
+                        Lager {l.stock_qty} stk
+                      </span>
+                      <button formAction={cancelStock.bind(null, l.stock_sources.map(x => x.request_id).join(','))}
+                        title="Fjern lagerbestillingen fra listen" className="ml-1 text-gray-400 hover:text-red-700">✕</button>
+                    </div>
+                  )}
+                </td>
               </tr>
             )
           })}
@@ -303,18 +370,18 @@ const fmtDate = (d: string) => new Date(d).toLocaleString('da-DK', { day: 'numer
 
 export default async function PurchasingPage({
   searchParams,
-}: { searchParams: Promise<{ ordered?: string; undone?: string; failed?: string; err?: string; saved?: string; visning?: string }> }) {
+}: { searchParams: Promise<{ ordered?: string; undone?: string; failed?: string; err?: string; saved?: string; visning?: string; removed?: string; received?: string; bestil?: string }> }) {
   const sp = await searchParams
   const byOrder = sp.visning === 'ordrer'
-  const [{ groups, error }, { batches }] = await Promise.all([buildPurchaseList(), buildOrderedList()])
+  const [{ groups, error, stockEnabled }, { batches }] = await Promise.all([buildPurchaseList(), buildOrderedList()])
   const lineCount = groups.reduce((s, g) => s + g.lines.length, 0)
 
   return (
     <div className="p-8 max-w-6xl">
       <h2 className="text-2xl font-bold text-gray-900 mb-1">Indkøb</h2>
       <p className="text-sm text-gray-500 mb-6">
-        Varer på åbne ordrer, der ikke kunne tages fra eget lager, fordelt pr. leverandør (foretrukken leverandør,
-        ellers laveste indkøbspris). Bestil i leverandørens portal, og tryk &quot;Markér valgte som bestilt&quot; —
+        Varer på åbne ordrer, der ikke kunne tages fra eget lager, og varer I bestiller hjem til eget lager — fordelt pr. leverandør
+        (foretrukken leverandør, ellers laveste indkøbspris). Bestil i leverandørens portal, og tryk &quot;Markér valgte som bestilt&quot; —
         varerne flyttes til &quot;Bestilt&quot; og bestilles ikke igen.
       </p>
 
@@ -383,8 +450,12 @@ export default async function PurchasingPage({
           Bestilling {sp.undone} er fortrudt — varerne står igen under &quot;Skal bestilles&quot;.{sp.failed ? ` ${sp.failed} ordre(r) kunne ikke opdateres; prøv igen.` : ''}
         </p>
       )}
+      {sp.removed && <p className="mb-4 text-sm bg-gray-50 border border-gray-200 text-gray-700 rounded-lg px-4 py-2">Lagerbestillingen er fjernet fra listen.</p>}
+      {sp.received && <p className="mb-4 text-sm bg-green-50 border border-green-200 text-green-800 rounded-lg px-4 py-2">✓ Modtaget og lagt på eget lager (kan ses i lagerloggen under Lager).</p>}
       {sp.saved && <p className="mb-4 text-sm bg-green-50 border border-green-200 text-green-800 rounded-lg px-4 py-2">✓ Bestillingsoplysningerne er gemt.</p>}
       {sp.err && <p className="mb-4 text-sm bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-2">{sp.err}</p>}
+
+      <div className="mb-6"><StockRequestForm enabled={stockEnabled} initialQuery={sp.bestil ?? ''} /></div>
 
       {/* Overblik: én række pr. leverandør — klik for at springe ned */}
       {groups.length > 1 && (
@@ -398,6 +469,7 @@ export default async function PurchasingPage({
                 <div className="font-medium text-gray-900 text-sm">{g.supplier_name}</div>
                 <div className="text-xs text-gray-500">
                   {g.lines.length} {g.lines.length === 1 ? 'vare' : 'varer'} · {g.orders.length} {g.orders.length === 1 ? 'ordre' : 'ordrer'}
+                  {g.stock.length > 0 && <> · lager</>}
                   {g.total > 0 && <> · {kr0(g.total)}</>}
                   {below && <span className="text-amber-700"> · under min. {kr0(o.min_order!)}</span>}
                   {o.cutoff && <> · frist {o.cutoff}</>}
@@ -420,7 +492,7 @@ export default async function PurchasingPage({
       {error && <p className="mb-4 text-sm text-red-600">Kunne ikke hente indkøbslisten: {error}</p>}
       {!error && lineCount === 0 && (
         <div className="bg-white rounded-lg border border-dashed border-gray-300 p-10 text-center text-sm text-gray-400">
-          Intet skal bestilles — alt på åbne ordrer er på eget lager eller allerede bestilt.
+          Intet skal bestilles — alt på åbne ordrer er på eget lager eller allerede bestilt, og der er ingen lagerbestillinger.
         </div>
       )}
 
@@ -432,6 +504,7 @@ export default async function PurchasingPage({
                 <h3 className="font-semibold text-gray-900">{g.supplier_name}</h3>
                 <p className="text-xs text-gray-500">
                   {g.lines.length} {g.lines.length === 1 ? 'vare' : 'varer'} · {g.orders.length} {g.orders.length === 1 ? 'ordre' : 'ordrer'}
+                  {g.stock.length > 0 && <> · {g.stock.length} til eget lager</>}
                   {g.total > 0 && <> · indkøb ca. {kr(g.total)} ekskl. moms</>}
                   {!g.supplier_id && ' · produkterne har ingen aktiv leverandør — tilknyt en under Produkter'}
                 </p>
@@ -450,8 +523,11 @@ export default async function PurchasingPage({
             </header>
             {g.supplier_id && <OrderingInfo g={g} />}
             {byOrder ? (
-              g.orders.length > 0
-                ? g.orders.map(o => <OrderCard key={o.order_id} o={o} supplierId={g.supplier_id} />)
+              g.orders.length > 0 || g.stock.length > 0
+                ? <>
+                    {g.orders.map(o => <OrderCard key={o.order_id} o={o} supplierId={g.supplier_id} />)}
+                    {g.stock.length > 0 && <StockCard g={g} />}
+                  </>
                 : <p className="px-4 py-3 text-sm text-gray-400">Varerne kunne ikke knyttes til en ordre.</p>
             ) : (
               <LinesForm g={g} />
@@ -460,7 +536,7 @@ export default async function PurchasingPage({
         ))}
       </div>
 
-      <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wide mt-10 mb-3">Bestilt — afventer levering</h3>
+      <h3 id="bestilt" className="scroll-mt-4 text-sm font-semibold text-gray-500 uppercase tracking-wide mt-10 mb-3">Bestilt — afventer levering</h3>
       {batches.length === 0 ? (
         <p className="text-sm text-gray-400">Ingen åbne bestillinger.</p>
       ) : (
@@ -487,9 +563,25 @@ export default async function PurchasingPage({
                 <tbody className="divide-y divide-gray-50">
                   {b.lines.map((l, i) => (
                     <tr key={i}>
-                      <td className="px-4 py-1.5 text-gray-800">{l.name}<span className="ml-2 font-mono text-xs text-gray-400">{l.sku}</span></td>
+                      <td className="px-4 py-1.5 text-gray-800">{l.name}<span className="ml-2 font-mono text-xs text-gray-400">{l.sku}</span>
+                        {l.note && <span className="block text-xs text-gray-500">{l.note}</span>}</td>
                       <td className="px-4 py-1.5 text-right tabular-nums w-20">{l.qty} stk</td>
-                      <td className="px-4 py-1.5 text-xs w-32">{l.order_number && <a href={orderLink(l.order_number)} className="text-blue-600 hover:underline">{l.order_number}</a>}</td>
+                      <td className="px-4 py-1.5 text-xs w-32">
+                        {l.order_number && <a href={orderLink(l.order_number)} className="text-blue-600 hover:underline">{l.order_number}</a>}
+                        {l.request_id && <span className="text-gray-700 bg-gray-100 rounded px-1.5 py-0.5">Til eget lager</span>}
+                      </td>
+                      <td className="px-4 py-1.5 w-64">
+                        {l.request_id && (
+                          <form action={receiveStock} className="flex items-center justify-end gap-1.5">
+                            <input type="hidden" name="request" value={l.request_id} />
+                            <input type="number" name="qty" min={1} max={l.qty} defaultValue={l.qty} title="Antal modtaget (færre = delvis levering; resten bliver stående)"
+                              className="w-16 border border-gray-300 rounded px-1.5 py-0.5 text-xs text-right" />
+                            <ConfirmSubmit label="Modtaget" pendingLabel="Lægger på lager…"
+                              confirmText={`Læg de modtagne stk ${l.name} på eget lager?`}
+                              className="px-2.5 py-1 text-xs bg-gray-900 text-white rounded-md hover:bg-gray-700 font-medium disabled:opacity-40 whitespace-nowrap" />
+                          </form>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

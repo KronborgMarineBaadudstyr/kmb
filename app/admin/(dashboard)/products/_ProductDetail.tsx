@@ -1312,6 +1312,8 @@ export function ProductDetail({
         <div>
           <span className="text-sm text-gray-600">Eget lager</span>
           <p className="text-xs text-gray-400 mt-0.5">Klik antal for at justere</p>
+          <a href={`/admin/purchasing?bestil=${encodeURIComponent(product.internal_sku)}`}
+            className="inline-block mt-1.5 text-xs text-blue-600 hover:underline">+ Bestil til lager</a>
         </div>
         <div className="text-right">
           <div className="flex items-center gap-2 justify-end">
