@@ -120,8 +120,8 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 - `077_palby_catalog_numbers.sql` — `supplier_category_keys()` (= `supplierCategoryKeys()` i TS — ret begge): Palbys katalognumre er hver sin leverandørkategori ("Katalog 44"), `supplier_category_overview()` bruger den; sletter regler på hele kombinationer ("Katalog 12,44")
 - `078_product_cleanup.sql` — oprydning af oprettede produkter: `our_category_names()`, `replace_product_category(old, new[])` (skifter et kategorinavn ud på alle produkter, samme plads; tom liste = fjern), `product_issues()` (mangler kategori/billede/beskrivelse/brand/pris), `foreign_category_overview()` (kategorinavne uden for vores træ)
 - `079_merge_sync_state.sql` — `merge_sync_state(id, patch)`: fletter i `suppliers.sync_state` i én UPDATE (`mergeSyncState()` bruger den; falder tilbage til læs-flet-skriv uden migrationen) — livstegn, sammendrag og importørens nøgler overskriver ikke hinanden
-- `080_frontpage_banners.sql` — `campaigns.show_on_frontpage` + `banner_image_url` + `banner_text` (kampagne-banner på forsiden)
-- `081_stock_requests.sql` — `stock_requests` (lagerbestillinger: admin bestiller varer hjem til eget lager — open/ordered/received/cancelled, `ordered` = bestillingsposten)
+- `080_frontpage_banners.sql` — `campaigns.show_on_frontpage` + `banner_image_url` + `banner_text` (kampagne-banner på forsiden) ✅ kørt
+- `081_stock_requests.sql` — `stock_requests` (lagerbestillinger: admin bestiller varer hjem til eget lager — open/ordered/received/cancelled, `ordered` = bestillingsposten) ✅ kørt
 
 ## Cron Jobs (vercel.json — tider i UTC; dansk tid = +1 om vinteren, +2 om sommeren)
 | Endpoint | UTC | Beskrivelse |
