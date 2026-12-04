@@ -22,6 +22,7 @@ export default async function SubcategoryPage({ params, searchParams }: {
   return (
     <CategoryListing
       title={subcategory.name} description={null} filter={[category.name, subcategory.name]}
+      filterKeys={[`${category.name} > ${subcategory.name}`, category.name]}
       base={`/kategorier/${category.slug}/${subcategory.slug}`}
       parent={{ name: category.name, href: `/kategorier/${category.slug}` }} sp={sp}
     />

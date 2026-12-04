@@ -23,7 +23,7 @@ export default async function CategoryPage({ params, searchParams }: {
   if (category) {
     return (
       <CategoryListing
-        title={category.name} description={category.description} filter={[category.name]}
+        title={category.name} description={category.description} filter={[category.name]} filterKeys={[category.name]}
         base={`/kategorier/${category.slug}`} subTiles={category.subcategories.filter(s => s.count > 0)} sp={sp}
       />
     )
@@ -32,12 +32,14 @@ export default async function CategoryPage({ params, searchParams }: {
   // Gamle links til en underkategori (/kategorier/redningsveste) → dens side under kategorien
   const hit = findSubAnywhere(tree, slug)
   if (hit) {
-    const qs = new URLSearchParams(Object.entries(sp).filter((e): e is [string, string] => typeof e[1] === 'string')).toString()
+    const params = new URLSearchParams()
+    for (const [k, v] of Object.entries(sp)) for (const x of Array.isArray(v) ? v : v ? [v] : []) params.append(k, x)
+    const qs = params.toString()
     redirect(`/kategorier/${hit.category.slug}/${hit.sub.slug}${qs ? `?${qs}` : ''}`)
   }
 
   // Navne uden for vores træ (fx gamle leverandørkategorier på produkter) — vises stadig, men står ikke i oversigten
   const other = (await getCategoryCounts()).find(c => slugify(c.name) === slug)?.name
   if (!other) return <CategoryNotFound />
-  return <CategoryListing title={other} description={null} filter={[other]} base={`/kategorier/${slug}`} sp={sp} />
+  return <CategoryListing title={other} description={null} filter={[other]} filterKeys={[other]} base={`/kategorier/${slug}`} sp={sp} />
 }

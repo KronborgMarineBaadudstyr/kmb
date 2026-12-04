@@ -14,6 +14,8 @@ export async function GET(request: Request) {
   const status     = url.searchParams.get('status')      || ''
   const categories = url.searchParams.getAll('category').filter(Boolean)   // flere = alle skal passe (kategori + underkategori)
   const supplierId = url.searchParams.get('supplier_id') || ''
+  // ids=a,b,c: netop disse produkter (kategorisidens filtre finder og sorterer varerne selv — lib/shop/facets.ts)
+  const ids        = (url.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 100)
   const brand      = url.searchParams.get('brand')       || ''
   const inStock    = url.searchParams.get('in_stock')    === '1'
   const minPrice   = url.searchParams.get('min_price')   || ''
@@ -157,6 +159,7 @@ export async function GET(request: Request) {
   if (minPrice)           query = query.gte('sales_price', parseFloat(minPrice))
   if (maxPrice)           query = query.lte('sales_price', parseFloat(maxPrice))
   if (supplierProductIds) query = query.in('id', supplierProductIds)
+  if (ids.length)         query = query.in('id', ids)
 
   const { data, error, count } = await query
 
