@@ -12,6 +12,7 @@ export async function GET(request: Request) {
   const status     = url.searchParams.get('status')     || 'pending_review'
   const confidence = url.searchParams.get('confidence') || ''
   const method     = url.searchParams.get('method')     || ''
+  const supplierId = url.searchParams.get('supplier')   || ''   // kun grupper med en vare fra denne leverandør
   const page       = Math.max(1,   parseInt(url.searchParams.get('page')     || '1',  10))
   const perPage    = Math.min(100, parseInt(url.searchParams.get('per_page') || '50', 10))
   const from       = (page - 1) * perPage
@@ -22,11 +23,12 @@ export async function GET(request: Request) {
   // Fetch groups
   let query = supabase
     .from('staging_match_groups')
-    .select('*', { count: 'exact' })
+    .select(supplierId ? '*, supplier_product_staging!inner(supplier_id)' : '*', { count: 'exact' })
     .order('supplier_count', { ascending: false })
     .order('created_at', { ascending: false })
     .range(from, to)
 
+  if (supplierId)       query = query.eq('supplier_product_staging.supplier_id', supplierId)
   if (status !== 'all') query = query.eq('status', status)
   if (confidence)       query = query.eq('match_confidence', confidence)
   if (method) {
@@ -39,11 +41,20 @@ export async function GET(request: Request) {
     query = query.gt('supplier_count', 1)
   }
 
-  const { data: groups, error: gErr, count } = await query
+  const [{ data: rawGroups, error: gErr, count }, { data: supplierRows }] = await Promise.all([
+    query,
+    supabase.from('suppliers').select('id, name').order('name'),
+  ])
   if (gErr) return NextResponse.json({ error: gErr.message }, { status: 500 })
+  const suppliers = supplierRows ?? []
+  // Det indlejrede filter-led (supplier_product_staging) skal ikke med ud
+  const groups = (rawGroups ?? []).map(g => {
+    const { supplier_product_staging: _f, ...rest } = g as unknown as Record<string, unknown>; void _f
+    return rest as { id: string }
+  })
 
-  if (!groups || groups.length === 0) {
-    return NextResponse.json({ data: [], total: count ?? 0, page, per_page: perPage, total_pages: 0 })
+  if (groups.length === 0) {
+    return NextResponse.json({ data: [], total: count ?? 0, page, per_page: perPage, total_pages: 0, suppliers })
   }
 
   const groupIds = groups.map((g: { id: string }) => g.id)
@@ -100,7 +111,7 @@ export async function GET(request: Request) {
     created:   createdCount   ?? 0,
   }
 
-  const enriched = (groups as Array<{
+  const enriched = (groups as unknown as Array<{
     id: string
     status: string
     match_confidence: string
@@ -134,5 +145,6 @@ export async function GET(request: Request) {
     per_page:    perPage,
     total_pages: Math.ceil((count ?? 0) / perPage),
     stats,
+    suppliers,
   })
 }
