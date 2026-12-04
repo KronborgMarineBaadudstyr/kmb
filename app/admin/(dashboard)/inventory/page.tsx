@@ -23,7 +23,10 @@ type InventoryProduct = {
   total_stock:        number
   total_available:    number
   suppliers:          SupplierStock[]
+  own_by_store?:      StoreStock[]
 }
+
+type StoreStock = { store_id: string; name: string; is_main: boolean; quantity: number; reserved: number }
 
 type InventoryResponse = { data: InventoryProduct[]; total: number; total_pages: number; page: number }
 
@@ -36,6 +39,7 @@ type Adjustment = {
   note:       string | null
   created_by: string
   created_at: string
+  stores?:    { name: string } | null
 }
 
 const REASON_LABELS: Record<string, string> = {
@@ -88,7 +92,13 @@ function AdjustmentPanel({
   const [loadHist,setLoadHist]= useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const currentValue = field === 'own_stock_quantity' ? product.own_stock_quantity : product.own_stock_reserved
+  // Lageret ligger pr. butik — justeringen rammer den valgte butik (standard: hovedlageret)
+  const byStore = product.own_by_store ?? []
+  const [storeId, setStoreId] = useState<string>(byStore.find(s => s.is_main)?.store_id ?? byStore[0]?.store_id ?? '')
+  const store = byStore.find(s => s.store_id === storeId)
+  const currentValue = store
+    ? (field === 'own_stock_quantity' ? store.quantity : store.reserved)
+    : (field === 'own_stock_quantity' ? product.own_stock_quantity : product.own_stock_reserved)
 
   useEffect(() => { setTimeout(() => inputRef.current?.focus(), 50) }, [])
 
@@ -126,7 +136,7 @@ function AdjustmentPanel({
     const res = await fetch('/api/inventory/adjustments', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ product_id: product.id, field, delta, reason, note: note || null }),
+      body: JSON.stringify({ product_id: product.id, store_id: storeId || null, field, delta, reason, note: note || null }),
     })
     const json = await res.json()
     setSaving(false)
@@ -153,7 +163,7 @@ function AdjustmentPanel({
       {/* Current stock summary */}
       <div className="px-5 py-3 bg-gray-50 border-b border-gray-100 flex gap-4">
         <div>
-          <div className="text-xs text-gray-400 mb-0.5">Eget lager</div>
+          <div className="text-xs text-gray-400 mb-0.5">{byStore.length > 1 ? "Eget lager (alle butikker)" : "Eget lager"}</div>
           <div className="text-xl font-bold text-gray-900">{product.own_stock_quantity}</div>
         </div>
         <div>
@@ -187,6 +197,23 @@ function AdjustmentPanel({
       {/* ── Adjust tab ── */}
       {tab === 'adjust' && (
         <div className="flex-1 overflow-auto px-5 py-4 space-y-4">
+          {/* Butik */}
+          {byStore.length > 1 && (
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1.5">Butik</label>
+              <div className="flex flex-wrap gap-2">
+                {byStore.map(s => (
+                  <button key={s.store_id} onClick={() => setStoreId(s.store_id)}
+                    className={`px-3 py-1.5 text-xs rounded-lg border font-medium transition-colors ${
+                      storeId === s.store_id ? 'border-blue-400 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+                    }`}>
+                    {s.name} <span className="text-gray-400">({s.quantity}{s.reserved ? `, ${s.reserved} res.` : ''})</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Field selector */}
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1.5">Felt</label>
@@ -301,6 +328,7 @@ function AdjustmentPanel({
                         {a.delta > 0 ? `+${a.delta}` : a.delta}
                       </span>
                       <span className="text-xs text-gray-700">{REASON_LABELS[a.reason] ?? a.reason}</span>
+                      {a.stores?.name && <span className="text-xs text-gray-400">· {a.stores.name}</span>}
                       <span className="text-xs text-gray-400 ml-2">
                         ({a.field === 'own_stock_quantity' ? 'lager' : 'reserveret'})
                       </span>
@@ -383,6 +411,7 @@ export default function InventoryPage() {
         + Math.max(0, updated.supplier_total - updated.supplier_reserved)
       return updated
     }))
+    load()   // lager pr. butik
   }
 
   function toggleExpand(id: string) {

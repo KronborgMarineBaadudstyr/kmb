@@ -1,3 +1,4 @@
+import { adjustStoreStock } from '@/lib/stores'
 import { createServiceClient } from '@/lib/supabase/server'
 import { siteUrl } from '@/lib/shop/email'
 import { resolveSwedbankConfig, createPaymentOrder, getPaymentOrder, capturePayment, cancelPayment, abortPaymentOrder, reversePayment, toOrderItems, toMinor, SwedbankError, type ItemSource } from '@/lib/shop/swedbankpay'
@@ -228,17 +229,16 @@ export async function refundOrderPayment(orderId: string, actor: string, req: Re
   })
 
   if (req.restock) {
+    // Tilbage på den butik, der ejer ordren (før migration 083 → hovedlageret)
+    const { data: so } = await supabase.from('orders').select('store_id').eq('id', o.id).maybeSingle()
+    const storeId = (so as { store_id?: string | null } | null)?.store_id ?? null
     for (const p of picked) {
       const l = lines[p.index]
       if (!l.product_id) continue
-      const table = l.variant_id ? 'product_variants' : 'products'
-      const id    = l.variant_id ?? l.product_id
-      const { data: row } = await supabase.from(table).select('own_stock_quantity').eq('id', id).maybeSingle()
-      if (!row) continue
-      await supabase.from(table).update({ own_stock_quantity: (Number(row.own_stock_quantity) || 0) + p.qty }).eq('id', id)
-      await supabase.from('stock_adjustments').insert({
-        product_id: l.product_id, variant_id: l.variant_id ?? null, field: 'own_stock_quantity', delta: p.qty,
-        reason: 'returned', note: `Refusion ordre ${o.order_number}`, created_by: actor,
+      await adjustStoreStock({
+        storeId, productId: l.product_id,
+        variantId: l.variant_id ?? null, delta: p.qty, reason: 'returned',
+        note: `Refusion ordre ${o.order_number}`, actor,
       })
     }
   }

@@ -109,6 +109,17 @@ const ROADMAP: RoadmapItem[] = [
     why: 'Negativt lager hos leverandøren (fx Engholm) betyder kø — kan vises på Indkøb som længere leveringstid.',
   },
   {
+    title: 'Fragtleverandør (labels og pakkeshop)',
+    why: 'Labels til ordrer direkte fra admin, og kunden vælger pakkeshop/pakkeboks i kassen.',
+    parts: ['DAO, GLS, PostNord eller en samler som Shipmondo', 'Label pr. ordre fra den butik, der ejer ordren'],
+    blocker: 'valg af fragtleverandør',
+  },
+  {
+    title: 'Flere butikker — routing, butiksadmins og afregning',
+    why: 'Kunden får automatisk nærmeste butik med varerne; butikkerne ser kun egne ordrer og lager; LoveSailings andel afregnes månedligt.',
+    parts: ['Butikker og lager pr. butik (bygget — kør migration 082/083)', 'Routing i kassen ud fra postnr./placering', 'Butiksadmins + månedlig afregning', 'Senere: kampagner pr. butik'],
+  },
+  {
     title: 'Pakkeliste og PDF-tilbud',
     why: 'Plukliste pr. forsendelse og tilbud som PDF til kunder.',
   },
