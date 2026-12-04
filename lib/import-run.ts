@@ -45,7 +45,11 @@ export type ImportRunSummary = {
   kind?:     RunKind
   test?:     boolean
   chunks?:   number          // antal dele kørslen er delt op i
+  timing?:   PartTiming      // seneste del: hvor tiden gik (vises på Leverandører)
 }
+
+// Tid pr. fase i én kørsel/del: hente og læse leverandørens fil, forberede (slå eksisterende op) og selve varerne
+export type PartTiming = { fetch_s: number; prep_s: number; items_s: number; items: number }
 
 // Hvor en opdelt kørsel er nået til. Varerne behandles sorteret efter varenummer, så næste del
 // fortsætter med varenumre efter after_sku — også selvom filen er hentet på ny.
@@ -285,7 +289,25 @@ export async function trackImport<P extends ProgressLike>(
   const stopHeartbeat = async () => { clearInterval(ticker); await beating }
 
   let terminal: P | null = null
+  // Fasetider: første 'importing' = filen er hentet og læst; første 'importing' med flere behandlede = første batch færdig
+  const t0 = Date.now()
+  const startProcessed = resume?.processed ?? 0
+  let tReady = 0, tFirstBatch = 0
+  const timing = (p: ProgressLike | null): PartTiming => {
+    const end = Date.now()
+    const ready = tReady || end
+    return {
+      fetch_s: Math.round((ready - t0) / 1000),
+      prep_s:  Math.round(((tFirstBatch || end) - ready) / 1000),
+      items_s: Math.round((end - (tFirstBatch || end)) / 1000),
+      items:   Math.max(0, (p?.processed ?? 0) - startProcessed),
+    }
+  }
   const onProgress = (p: P) => {
+    if (p.stage === 'importing') {
+      if (!tReady) tReady = Date.now()
+      else if (!tFirstBatch && (p.processed ?? 0) > startProcessed) tFirstBatch = Date.now()
+    }
     last = p
     if (p.stage === 'done' || p.stage === 'error' || p.stage === 'partial') terminal = p   // sendes først, når sammendraget er gemt
     else forward(p)
@@ -305,6 +327,7 @@ export async function trackImport<P extends ProgressLike>(
       started_at: startedAt,
       source: opts.source,
       kind:   opts.kind,
+      timing: timing(p),
       ...(chunk > 1 || stage === 'partial' ? { chunks: chunk } : {}),
     }
     // Seneste kørsel uanset type + seneste pr. type (så en lagersync ikke skjuler produktimportens resultat)

@@ -20,6 +20,7 @@ type ImportSummary = {
   kind?:     'products' | 'stock'
   test?:     boolean          // kun på gamle kørsler — testmodus er fjernet
   chunks?:   number                   // antal dele en opdelt kørsel har brugt
+  timing?:   { fetch_s: number; prep_s: number; items_s: number; items: number }   // seneste del (lib/import-run.ts)
 }
 
 const KIND_LABEL   = { products: 'Produkter', stock: 'Lager' } as const
@@ -818,6 +819,11 @@ export default function SuppliersPage() {
                       )}
                       {stalled && <span>{(sum.processed ?? 0).toLocaleString('da-DK')} af {sum.total.toLocaleString('da-DK')} varer nået — resten blev ikke behandlet</span>}
                     </div>
+                    {sum.timing && sum.stage !== 'error' && (
+                      <div className="mt-1 text-[11px] opacity-70" title="Hvor tiden gik i den seneste del (eller hele kørslen)">
+                        {sum.chunks ? `Del ${sum.chunks}` : 'Tid'}: hent og læs fil {sum.timing.fetch_s} s · opslag + første batch {sum.timing.prep_s} s · {sum.timing.items.toLocaleString('da-DK')} varer i alt på {sum.timing.prep_s + sum.timing.items_s} s
+                      </div>
+                    )}
                     {stalled && (
                       <div className="mt-1.5 space-y-1.5">
                         <p>{stallReason(s, sum)}</p>
