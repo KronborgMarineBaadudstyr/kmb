@@ -6,6 +6,7 @@ import { FREE_SHIPPING_THRESHOLD } from '@/lib/shop/shipping'
 import { getCategoryTree } from '@/lib/shop/categories'
 import { pickFrontpageBanner, KIND_LABEL, type Banner } from '@/lib/shop/banners'
 import { CategoryTile } from './_category-tile'
+import { getBoatImages } from '@/lib/shop/boat-settings'
 
 const TOP_CATEGORIES = 8   // kategoriknapper under "Hvilken båd har du?" (flest varer først)
 
@@ -22,9 +23,10 @@ async function getHomeData() {
     .not('status', 'eq', 'rejected')
 
   // Indgange: Sejlbåd / Motorbåd med antal kategorier
+  const images = await getBoatImages()
   const boats = await Promise.all((Object.keys(BOATS) as BoatSlug[]).map(async slug => {
     const cats = await getBoatCategories(slug)
-    return { slug, ...BOATS[slug], categories: cats.length, top: cats.slice(0, 4).map(c => c.name) }
+    return { slug, ...BOATS[slug], image: images[slug], categories: cats.length, top: cats.slice(0, 4).map(c => c.name) }
   }))
 
   // Newest products
@@ -100,8 +102,9 @@ export default async function HomePage() {
       </div>
       <div className="ls-boatgrid">
         {boats.map(b => (
-          <Link key={b.slug} href={`/${b.slug}`} className={`ls-boattile ls-boattile--${b.slug}`}>
-            <div className="ls-boattile-icon" aria-hidden="true">{b.icon}</div>
+          <Link key={b.slug} href={`/${b.slug}`} className={`ls-boattile ls-boattile--${b.slug}${b.image ? ' ls-boattile--image' : ''}`}
+            style={b.image ? { backgroundImage: `url(${JSON.stringify(b.image)})` } : undefined}>
+            {!b.image && <div className="ls-boattile-icon" aria-hidden="true">{b.icon}</div>}
             <div className="ls-boattile-body">
               <div className="ls-boattile-name">{b.label}</div>
               <div className="ls-boattile-tagline">{b.tagline}</div>

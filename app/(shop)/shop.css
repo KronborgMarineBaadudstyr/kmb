@@ -1324,6 +1324,16 @@
 }
 .ls-cat-listing-hero-content { max-width: 740px; position: relative; }
 /* Med kategoriens billede (bredformat, fx 1920 × 600): billedet fylder båndet, navy-toning til venstre for læsbarhed */
+.ls-cat-hero--image {
+  position: relative; background-size: cover; background-position: center; min-height: 300px;
+  display: flex; align-items: flex-end;
+}
+.ls-cat-hero--image::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(26,37,67,.85) 0%, rgba(26,37,67,.55) 45%, rgba(26,37,67,.1) 100%);
+}
+.ls-cat-hero--image .ls-cat-hero-content { position: relative; }
+.ls-cat-hero--image::after { display: none; }
 .ls-cat-listing-hero--image {
   position: relative;
   background-size: cover;
@@ -1697,6 +1707,24 @@
 .ls-boattile-cats { margin-top: 8px; font-size: var(--fs-small); opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ls-boattile-count { margin-top: 12px; font-size: var(--fs-small); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 @media (max-width: 640px) { .ls-boattile { padding: 18px 16px; min-height: 0; } .ls-boattile-icon { font-size: 42px; } }
+/* Billedknap: bådtypens billede (Sortiment → Bådtyper) som baggrund, navy toning nedefra, tekst hvid */
+.ls-boattile--image,
+.ls-boattile--image.ls-boattile--motorbaad {
+  position: relative; overflow: hidden; align-items: flex-end; min-height: 280px;
+  background-color: var(--navy); background-size: cover; background-position: center;
+  border-color: var(--navy); color: var(--kmb-white);
+}
+.ls-boattile--image::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(0deg, rgba(26,37,67,.9) 0%, rgba(26,37,67,.5) 50%, rgba(26,37,67,.05) 100%);
+  transition: background .2s;
+}
+.ls-boattile--image:hover,
+.ls-boattile--image.ls-boattile--motorbaad:hover { background-color: var(--navy); color: var(--kmb-white); border-color: var(--navy); }
+.ls-boattile--image:hover::before { background: linear-gradient(0deg, rgba(26,37,67,.95) 0%, rgba(26,37,67,.7) 60%, rgba(26,37,67,.35) 100%); }
+.ls-boattile--image .ls-boattile-body { position: relative; }
+.ls-boattile--image .ls-boattile-count { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 640px) { .ls-boattile--image { min-height: 200px; } }
 
 /* ── MIN BÅD-OPFORDRING ──────────────────────────────────────── */
 .ls-boatprompt {

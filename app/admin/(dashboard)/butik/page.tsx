@@ -14,8 +14,11 @@ async function save(formData: FormData) {
   if (!me) redirect('/login')
   const input = cleanStoreInput(Object.fromEntries(formData.entries()))
   if (typeof input === 'string') redirect(`/admin/butik?err=${encodeURIComponent(input)}`)
-  const { error } = await createServiceClient().from('store_settings').upsert({
-    id: 'store', data: input, updated_at: new Date().toISOString(), updated_by: me.email,
+  // Samme række rummer andre indstillinger (fx bådtypernes billeder, lib/shop/boat-settings.ts) — flet, overskriv ikke
+  const supabase = createServiceClient()
+  const { data: current } = await supabase.from('store_settings').select('data').eq('id', 'store').maybeSingle()
+  const { error } = await supabase.from('store_settings').upsert({
+    id: 'store', data: { ...((current?.data as Record<string, unknown>) ?? {}), ...input }, updated_at: new Date().toISOString(), updated_by: me.email,
   })
   if (error) {
     const msg = /store_settings/.test(error.message) ? 'Kør migration 067_store_settings.sql i Supabase først' : error.message

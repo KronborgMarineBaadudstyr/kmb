@@ -3,6 +3,7 @@ import CategoriesTab from './_tabs/categories'
 import ProductTypesTab from './_tabs/product-types'
 import VariantAttributesTab from './_tabs/variant-attributes'
 import SearchFiltersTab from './_tabs/search-filters'
+import BoatTypesTab from './_tabs/boat-types'
 
 export const metadata = { title: 'Sortiment' }
 
@@ -13,6 +14,7 @@ const TABS = [
   { key: 'varetyper',   label: 'Varetyper',          hint: 'Hvad varen er (fx Fender, Ankerkæde): nøgleord, kategori og hvilke egenskaber varianterne har' },
   { key: 'egenskaber',  label: 'Variant-egenskaber', hint: 'Fælles liste over hvad der adskiller varianter (Størrelse, Farve …) med værdier, synonymer og rækkefølge' },
   { key: 'soegefiltre', label: 'Søgefiltre',         hint: 'Hvilke egenskaber kunden kan filtrere på i hver kategori' },
+  { key: 'baadtyper',   label: 'Bådtyper',           hint: 'Billede til Sejlbåd og Motorbåd — baggrund på forsidens bådknapper og øverst på bådtypesiden. Kategorierne pr. bådtype vælges under Kategorier' },
 ] as const
 
 type TabKey = typeof TABS[number]['key']
@@ -45,6 +47,7 @@ export default async function SortimentPage({ searchParams }: { searchParams: Pr
       {active === 'varetyper'   && <ProductTypesTab />}
       {active === 'egenskaber'  && <VariantAttributesTab />}
       {active === 'soegefiltre' && <SearchFiltersTab />}
+      {active === 'baadtyper'   && <BoatTypesTab />}
     </div>
   )
 }
