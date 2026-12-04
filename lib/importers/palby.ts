@@ -3,9 +3,9 @@ import { XMLParser } from 'fast-xml-parser'
 import { flagRecentlyImportedForReview } from '@/lib/review-checker'
 import * as ftp from 'basic-ftp'
 import { Writable } from 'stream'
-import { syncImagesToProduct } from './image-sync'
-import { enrichMatchedProduct } from './product-enrichment'
-import { batchEanLookup, type EanMatch } from './ean-lookup'
+import { batchEanLookup } from './ean-lookup'
+import { loadImportState, writeBatch, type WriteItem } from './batch-writer'
+import { runPool } from './product-enrichment'
 import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, batchClock, stockQty } from '@/lib/import-run'
 
 // Palby FTP fil-stier
@@ -298,35 +298,14 @@ export async function importPalby(
         : `${total.toLocaleString('da-DK')} Single-produkter — starter matching...`,
     })
 
-    // Hent eksisterende product_suppliers og staging
-    const existingSpRows: { id: string; supplier_sku: string; product_id: string; priority: number }[] = []
-    for (let p = 0; ; p++) {
-      const { data } = await supabase.from('product_suppliers')
-        .select('id, supplier_sku, product_id, priority')
-        .eq('supplier_id', SUPPLIER_ID)
-        .range(p * 1000, p * 1000 + 999)
-      if (!data || data.length === 0) break
-      existingSpRows.push(...data)
-      if (data.length < 1000) break
-    }
-    const existingBySku = Object.fromEntries(existingSpRows.map(r => [r.supplier_sku, r]))
+    // Eksisterende rækker (leverandørvarer + Nye varer) med fingeraftryk
+    const state = await loadImportState(supabase, SUPPLIER_ID)
 
-    const existingStagingRows: { id: string; normalized_sku: string; status: string }[] = []
-    for (let p = 0; ; p++) {
-      const { data } = await supabase.from('supplier_product_staging')
-        .select('id, normalized_sku, status')
-        .eq('supplier_id', SUPPLIER_ID)
-        .range(p * 1000, p * 1000 + 999)
-      if (!data || data.length === 0) break
-      existingStagingRows.push(...data)
-      if (data.length < 1000) break
-    }
-    const existingStaging = Object.fromEntries(existingStagingRows.map(r => [r.normalized_sku, r]))
-
-    const BATCH = 100
+    const BATCH = 200
     const importStart = resume ? new Date(resume.started_at) : new Date()
     let processed = resume?.processed ?? 0, matched = resume?.matched ?? 0, staged  = resume?.staged ?? 0
     let updated   = resume?.updated   ?? 0, skipped = resume?.skipped ?? 0, errors  = resume?.errors ?? 0
+    let unchanged = resume?.unchanged ?? 0
     const errorLog: string[] = [...(resume?.error_log ?? [])]
 
     const clock = batchClock(deadline)
@@ -337,7 +316,7 @@ export async function importPalby(
         onProgress({
           stage: 'partial', total, processed, matched, staged, updated, skipped, errors,
           message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} behandlet — fortsætter i næste del...`,
-          cursor: { after_sku: products[i - 1].ItemId, processed, matched, updated, staged, skipped, errors, error_log: errorLog, started_at: '', chunk: 0 },
+          cursor: { after_sku: products[i - 1].ItemId, processed, matched, updated, staged, skipped, unchanged, errors, error_log: errorLog, started_at: '', chunk: 0 },
         })
         return
       }
@@ -346,9 +325,7 @@ export async function importPalby(
       const eans = batch.map(p => p.Barcode).filter(Boolean)
       const productByEan = await batchEanLookup(supabase, eans, SUPPLIER_ID)
 
-      const ops: Promise<void>[] = []
-
-      for (const p of batch) {
+      const items: WriteItem[] = batch.map(p => {
         const ean    = p.Barcode || null
         const images = parseImages(p)
         const skuStr = p.ItemId
@@ -361,7 +338,7 @@ export async function importPalby(
         const variantAttributes: Array<{ name: string; value: string }> = []
         if (p.VariantName) variantAttributes.push({ name: 'Variant', value: p.VariantName })
 
-        const supplierData = {
+        const supplier = {
           supplier_id:             SUPPLIER_ID,
           supplier_sku:            skuStr,
           supplier_product_name:   p.Caption || p.Productname,
@@ -372,7 +349,6 @@ export async function importPalby(
           item_status:             'active',
           moq:                     1,
           supplier_images:         images,
-          // Nye dedikerede kolonner
           manufacturer_sku:        manufacturerSku,
           supplier_parent_sku:     p.MasterItemId || null,
           supplier_variant_attributes: variantAttributes.length > 0 ? variantAttributes : null,
@@ -394,115 +370,53 @@ export async function importPalby(
           is_active:  true,
         }
 
-        const match = ean ? (productByEan[ean] ?? null) : null
-        processed++
-
-        if (match) {
-          const existing = existingBySku[skuStr]
-          const enrichData = {
+        return {
+          sku:   skuStr,
+          match: ean ? (productByEan[ean] ?? null) : null,
+          supplier,
+          // Produktfilen har ikke lager — lageret kommer fra lagerfilen og må ikke nulstilles af produktimporten
+          onlyOnInsert: ['supplier_stock_quantity', 'supplier_stock_reserved', 'item_status'],
+          images,
+          enrich: {
             dimensions:      { weight: parseNumber(p.GrossWeight), height: parseNumber(p.GrossHeight), width: parseNumber(p.GrossWidth), length: parseNumber(p.GrossDepth) },
             descriptions:    { description: p.LongDescription || null, short_description: p.ShortDescription || null },
             manufacturerSku: manufacturerSku,
             variantAttributes,
-          }
-
-          if (existing) {
-            updated++
-            ops.push(Promise.resolve(
-              supabase.from('product_suppliers')
-                .update({ ...supplierData, priority: existing.priority })
-                .eq('id', existing.id)
-            ).then(async ({ error }) => {
-              if (error) { errors++; updated--; return }
-              await Promise.all([
-                images.length > 0 ? syncImagesToProduct(match.productId, images, 'palby', supabase) : Promise.resolve(),
-                enrichMatchedProduct(match.productId, enrichData, supabase),
-              ])
-              const sRow = existingStaging[skuStr]
-              if (sRow && ['pending_review', 'needs_review'].includes(sRow.status)) {
-                await supabase.from('supplier_product_staging')
-                  .update({ status: 'matched', matched_product_id: match.productId, updated_at: new Date().toISOString() })
-                  .eq('id', sRow.id)
-              }
-            }))
-          } else {
-            matched++
-            ops.push(Promise.resolve(
-              supabase.from('product_suppliers')
-                .insert({ ...supplierData, product_id: match.productId, variant_id: match.variantId, priority: 1 })
-            ).then(async ({ error }) => {
-              if (error) { errors++; matched--; return }
-              await Promise.all([
-                images.length > 0 ? syncImagesToProduct(match.productId, images, 'palby', supabase) : Promise.resolve(),
-                enrichMatchedProduct(match.productId, enrichData, supabase),
-              ])
-              const sRow = existingStaging[skuStr]
-              if (sRow && ['pending_review', 'needs_review'].includes(sRow.status)) {
-                await supabase.from('supplier_product_staging')
-                  .update({ status: 'matched', matched_product_id: match.productId, updated_at: new Date().toISOString() })
-                  .eq('id', sRow.id)
-              }
-            }))
-          }
-        } else {
-          const stagingRow = existingStaging[skuStr]
-          const rawData = {
-            supplier_sku:              skuStr,
-            supplier_product_name:     supplierData.supplier_product_name,
-            purchase_price:            supplierData.purchase_price,
-            recommended_sales_price:   supplierData.recommended_sales_price,
-            manufacturer_sku:          manufacturerSku,
-            supplier_parent_sku:       p.MasterItemId || null,
-            supplier_variant_attributes: variantAttributes.length > 0 ? variantAttributes : null,
-            supplier_images:           images,
-            short_description:         p.ShortDescription || null,
-            description:               p.LongDescription  || null,
-            weight:                    parseNumber(p.GrossWeight),
-            height:                    parseNumber(p.GrossHeight),
-            width:                     parseNumber(p.GrossWidth),
-            depth:                     parseNumber(p.GrossDepth),
-            catalog_node_ids:          p.CatalogNodeIds   || null,
-            dropshipping_not_possible: p.DropshippingNotPossible === 'true',
-          }
-
-          if (stagingRow && stagingRow.status !== 'pending_review') {
-            skipped++
-            ops.push(Promise.resolve(
-              supabase.from('supplier_product_staging')
-                .update({ raw_data: rawData, updated_at: new Date().toISOString() })
-                .eq('id', stagingRow.id)
-            ).then(({ error }) => { if (error) { errors++; skipped-- } }))
-          } else {
-            const stagingUpsertRow = {
-              supplier_id:          SUPPLIER_ID,
-              raw_data:             rawData,
-              normalized_name:      p.Caption || p.Productname,
-              normalized_ean:       ean,
-              normalized_sku:       skuStr,
-              normalized_unit:      null,
-              normalized_unit_size: null,
-              match_suggestions:    [],
-              status:               stagingRow ? stagingRow.status : 'pending_review',
-              updated_at:           new Date().toISOString(),
-            }
-            staged++
-            ops.push(Promise.resolve(
-              stagingRow
-                ? supabase.from('supplier_product_staging').update(stagingUpsertRow).eq('id', stagingRow.id)
-                : supabase.from('supplier_product_staging').insert(stagingUpsertRow)
-            ).then(({ error }) => { if (error) { const msg = `staging sku=${skuStr}: ${error.message}`; console.error('[palby]', msg); errorLog.push(msg); errors++; staged-- } }))
-          }
+          },
+          staging: {
+            raw: {
+              supplier_sku:              skuStr,
+              supplier_product_name:     supplier.supplier_product_name,
+              purchase_price:            supplier.purchase_price,
+              recommended_sales_price:   supplier.recommended_sales_price,
+              manufacturer_sku:          manufacturerSku,
+              supplier_parent_sku:       p.MasterItemId || null,
+              supplier_variant_attributes: variantAttributes.length > 0 ? variantAttributes : null,
+              supplier_images:           images,
+              short_description:         p.ShortDescription || null,
+              description:               p.LongDescription  || null,
+              weight:                    parseNumber(p.GrossWeight),
+              height:                    parseNumber(p.GrossHeight),
+              width:                     parseNumber(p.GrossWidth),
+              depth:                     parseNumber(p.GrossDepth),
+              catalog_node_ids:          p.CatalogNodeIds   || null,
+              dropshipping_not_possible: p.DropshippingNotPossible === 'true',
+            },
+            name: p.Caption || p.Productname, ean,
+          },
         }
-      }
+      })
 
-      await Promise.all(ops)
+      const r = await writeBatch(supabase, state, items, { supplierId: SUPPLIER_ID, source: 'palby' })
+      processed += batch.length
+      matched += r.matched; updated += r.updated; unchanged += r.unchanged; staged += r.staged; skipped += r.skipped; errors += r.errors
+      errorLog.push(...r.errorLog)
 
       onProgress({
         stage: 'importing', total, processed, matched, staged, updated, skipped, errors,
-        message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} — ${matched} matchet, ${updated} opdateret, ${staged} til gennemgang`,
+        message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} — ${matched} matchet, ${updated} opdateret (${unchanged} uændrede), ${staged} til gennemgang`,
       })
     }
-
     // sync_state flettes med den nyeste version (import-run har skrevet i den undervejs)
     const { error: syncErr } = await supabase.from('suppliers')
       .update({ last_synced_at: new Date().toISOString() })
@@ -517,7 +431,7 @@ export async function importPalby(
 
     onProgress({
       stage: 'done', total, processed, matched, staged, updated, skipped, errors,
-      message: `Færdig! ${matched} matchet · ${updated} opdateret · ${staged} afventer gennemgang · ${errors} fejl`,
+      message: `Færdig! ${matched} matchet · ${updated} opdateret (${unchanged} uændrede) · ${staged} afventer gennemgang · ${errors} fejl`,
     })
 
   } finally {
@@ -663,41 +577,49 @@ async function applyStockRows(
   supabase: ReturnType<typeof createServiceClient>,
   onProgress: ProgressCallback | null,
 ): Promise<{ updated: number; skipped: number; errors: number }> {
-  const BATCH = 300
+  const BATCH = 500
   let updated = 0, skipped = 0, errors = 0
 
   for (let i = 0; i < rows.length; i += BATCH) {
     const batch = rows.slice(i, i + BATCH)
-    const skus  = batch.map(r => String(r.ItemId))
+    const skus  = [...new Set(batch.map(r => String(r.ItemId)))]
 
-    const { data: existing } = await supabase
-      .from('product_suppliers')
-      .select('id, supplier_sku')
-      .eq('supplier_id', supplierId)
-      .in('supplier_sku', skus)
-
-    const idBySku = Object.fromEntries((existing ?? []).map(r => [r.supplier_sku, r.id]))
-
-    const ops: Promise<void>[] = []
-    for (const row of batch) {
-      const sku = String(row.ItemId)
-      const id  = idBySku[sku]
-      const qty = stockQty(row.OnHandAvailPhysical)
-
-      if (!id) { skipped++; continue }
-
-      updated++
-      ops.push(Promise.resolve(
-        supabase.from('product_suppliers')
-          .update({
-            supplier_stock_quantity:   qty,
-            item_status:               qty > 0 ? 'active' : 'out_of_stock',
-            supplier_stock_updated_at: new Date().toISOString(),
-          })
-          .eq('id', id)
-      ).then(({ error }) => { if (error) { errors++; updated-- } }))
+    const existing: { id: string; supplier_sku: string; supplier_stock_quantity: number | null; item_status: string | null }[] = []
+    for (let j = 0; j < skus.length; j += 250) {
+      const { data, error } = await supabase
+        .from('product_suppliers')
+        .select('id, supplier_sku, supplier_stock_quantity, item_status')
+        .eq('supplier_id', supplierId)
+        .in('supplier_sku', skus.slice(j, j + 250))
+      if (error) throw new Error(`Kunne ikke hente leverandørvarer: ${error.message}`)
+      existing.push(...(data ?? []))
     }
-    await Promise.all(ops)
+    const bySku = new Map(existing.map(r => [r.supplier_sku, r]))
+
+    // Samme lagertal → samme UPDATE: én opdatering pr. forskelligt antal i stedet for én pr. vare
+    const byQty = new Map<number, string[]>()
+    for (const row of batch) {
+      const ex = bySku.get(String(row.ItemId))
+      if (!ex) { skipped++; continue }
+      const qty = stockQty(row.OnHandAvailPhysical)
+      const l = byQty.get(qty); if (l) l.push(ex.id); else byQty.set(qty, [ex.id])
+    }
+    const now = new Date().toISOString()
+    const groups = [...byQty].flatMap(([qty, ids]) => {
+      const out: [number, string[]][] = []
+      for (let j = 0; j < ids.length; j += 100) out.push([qty, ids.slice(j, j + 100)])
+      return out
+    })
+    await runPool(groups, 10, async ([qty, ids]) => {
+      const { error } = await supabase.from('product_suppliers')
+        .update({
+          supplier_stock_quantity:   qty,
+          item_status:               qty > 0 ? 'active' : 'out_of_stock',
+          supplier_stock_updated_at: now,
+        })
+        .in('id', ids)
+      if (error) { errors += ids.length; console.error('[palby] lager:', error.message) } else updated += ids.length
+    })
 
     onProgress?.({
       stage: 'importing', total: rows.length, processed: Math.min(i + BATCH, rows.length),
