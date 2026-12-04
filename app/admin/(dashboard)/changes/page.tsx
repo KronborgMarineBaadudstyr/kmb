@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import { ImportFlow } from '../_import-flow'
+import { HelpBox } from '../_help'
 import Link from 'next/link'
 
 type ChangeType = 'price_changed' | 'new_product' | 'discontinued'
@@ -184,6 +185,15 @@ export default function ChangesPage() {
             <p className="text-sm text-gray-500 mt-0.5">
               Trin 2: Hvad leverandørernes seneste import ændrede — nye priser, nye varer og varer der er udgået
             </p>
+            <HelpBox className="mt-2 max-w-3xl">
+              <p>Her ser du, hvad nattens import har ændret. Det meste klarer systemet selv — du skal kun reagere på det, der ser forkert ud.</p>
+              <ul className="list-none space-y-0.5">
+                <li>💰 <strong>Prisændring</strong> — leverandøren har ændret sin pris. Kolonnen <em>Vores pris</em> viser, hvad der skete hos os: fulgte vores salgspris leverandørens gamle vejl. pris, er den <strong>fulgt med</strong>. Havde vi vores egen pris, er den <strong>beholdt</strong> — tryk <em>Brug X kr</em>, hvis du vil bruge leverandørens nye pris.</li>
+                <li>✨ <strong>Nyt produkt</strong> — leverandøren har fået en ny vare. Den venter i <a href="/admin/matching" className="underline font-medium">Saml ens varer</a> eller <a href="/admin/staging" className="underline font-medium">Nye varer</a>, til den er oprettet.</li>
+                <li>🚫 <strong>Udgået</strong> — varen er ikke længere i leverandørens fil. Har vi den ikke hos en anden leverandør eller på eget lager, kan den ikke længere skaffes.</li>
+              </ul>
+              <p>Brug filtrene til at se én leverandør eller én type ændring ad gangen.</p>
+            </HelpBox>
           </div>
 
           {/* Summary badges */}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { ImportFlow } from '../_import-flow'
+import { HelpBox } from '../_help'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -388,17 +389,16 @@ export default function OpretProdukterPage() {
         </p>
 
         {/* Workflow explanation */}
-        <div className="bg-blue-50 border border-blue-100 rounded-xl px-4 py-3 text-sm text-blue-800 leading-relaxed">
-          <p className="font-medium mb-1">Hvad gør du her?</p>
-          <p className="text-blue-700 text-xs">
-            Systemet fandt hverken et produkt med samme stregkode (EAN) eller et med lignende navn. Du afgør, hvad varen er:
-          </p>
-          <ul className="text-xs text-blue-700 mt-2 space-y-1 list-none">
+        <HelpBox>
+          <p>Systemet fandt hverken et produkt med samme stregkode (EAN) eller et med lignende navn. Du afgør, hvad varen er:</p>
+          <ul className="list-none space-y-0.5">
             <li>✚ <strong>Opret som nyt produkt</strong> — produktet er unikt og skal have sin egen side i kataloget</li>
             <li>🔗 <strong>Tilknyt som ekstra leverandør</strong> — præcis samme vare findes allerede, søg og link til det eksisterende produkt</li>
             <li>🔀 <strong>Tilknyt som variant</strong> — produktet er en variant (anden størrelse, farve eller materiale) af et eksisterende produkt</li>
+            <li>✕ <strong>Afvis</strong> — varen skal ikke sælges hos os.</li>
           </ul>
-        </div>
+          <p>Sæt flueben ved flere varer for at oprette eller afvise dem på én gang. Varer, der findes hos flere leverandører, ligger i <a href="/admin/matching" className="underline font-medium">Saml ens varer</a>.</p>
+        </HelpBox>
       </div>
 
       {/* Filters + bulk */}

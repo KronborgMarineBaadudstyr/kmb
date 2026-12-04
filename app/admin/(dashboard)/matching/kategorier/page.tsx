@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ImportFlow } from '../../_import-flow'
+import { HelpBox } from '../../_help'
 
 // Leverandørkategorier: vælg vores kategori for en hel leverandørkategori på én gang.
 // Reglen bruges af alle forslag i Saml ens varer (kilde "Lært"), af næste import og af den automatiske
@@ -86,12 +87,15 @@ export default function SupplierCategoriesPage() {
           leverandørkategori på én gang. Det gælder alle varer i den, også dem der kommer med næste import,
           og dine valg på kortene i Saml ens varer lander her af sig selv.
         </p>
-        <ul className="text-sm text-gray-500 max-w-3xl mt-2 list-disc pl-5 space-y-0.5">
+        <HelpBox className="mt-2 max-w-3xl">
+          <p>Gå listen igennem oppefra: vælg vores kategori (og evt. underkategori) i rullelisterne — valget gemmes med det samme.</p>
+          <ul className="list-disc pl-5 space-y-0.5">
           <li><strong>Automatisk</strong>: forslag med samme EAN (eller varianter, som leverandøren selv har angivet) bekræftes af pipelinen uden at du skal se dem. Slå det fra for en kategori, du vil gennemgå vare for vare.</li>
           <li>Leverandørkategorier uden vores kategori og med mange varer står øverst: de er de bedste bud på kategorier, vi mangler. Mangler der en, opretter du den under <Link href="/admin/sortiment?tab=kategorier" className="underline">Sortiment → Kategorier</Link>.</li>
           <li>Palby sender ikke navne på kategorierne, kun numre. Hvert nummer står for sig (&quot;Katalog 44&quot;), så du giver det vores kategori én gang ud fra eksemplerne, og det gælder alle varer med nummeret.</li>
           <li>Scanmarines fil har (endnu) ingen kategori-kolonne. Kommer der en, bruges den automatisk ved næste import — kolonnerne i filen står herunder.</li>
-        </ul>
+          </ul>
+        </HelpBox>
         <FeedColumns rows={feeds} />
       </div>
 

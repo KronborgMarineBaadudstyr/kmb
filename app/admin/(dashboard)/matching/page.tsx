@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { classifyWord, canonicalValue, type VariantAttributeDef } from '@/lib/variant-attributes'
 import Link from 'next/link'
 import { ImportFlow } from '../_import-flow'
+import { HelpBox } from '../_help'
 import { planPreview } from '@/lib/match-preview'
 import { ShopPreview, PreviewSummary } from './_shop-preview'
 
@@ -1433,43 +1434,59 @@ export default function MatchingPage() {
       for (; i < list.length; i++) if (list[i].status === 'pending_review') return list[i].id
       return null
     }
+    // Shift alene (trykket og sluppet uden anden tast) = forhåndsvisning — Shift+tast (fx ?) tæller ikke
+    let shiftAlone = false
+    function isTyping(t: HTMLElement | null) {
+      return !!t && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
+        || (t.tagName === 'INPUT' && !['checkbox', 'radio'].includes((t as HTMLInputElement).type)))
+    }
+    function onKeyUp(e: KeyboardEvent) {
+      if (e.key !== 'Shift' || !shiftAlone) return
+      shiftAlone = false
+      if (bulkOpen || isTyping(e.target as HTMLElement | null)) return
+      const id = activeRef.current; const a = id ? actions.current.get(id) : undefined
+      a?.togglePreview()
+    }
     function onKey(e: KeyboardEvent) {
+      shiftAlone = e.key === 'Shift' && !e.repeat
       if (bulkOpen || e.metaKey || e.ctrlKey || e.altKey) return
       const t = e.target as HTMLElement | null
-      const typing = !!t && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
-        || (t.tagName === 'INPUT' && !['checkbox', 'radio'].includes((t as HTMLInputElement).type)))
+      const typing = isTyping(t)
       if (typing) { if (e.key === 'Escape') t!.blur(); return }
       if ((t?.tagName === 'BUTTON' || t?.tagName === 'INPUT' || t?.tagName === 'A') && (e.key === 'Enter' || e.key === ' ')) return
       const list = shownRef.current
       const idx = list.findIndex(g => g.id === activeRef.current)
       const key = e.key.toLowerCase()
-      if (key === 'j' || key === 'k') {
+      const next = key === 'j' || e.key === 'ArrowRight'
+      if (next || key === 'k' || e.key === 'ArrowLeft') {
         e.preventDefault()
-        const n = key === 'j' ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx < 0 ? 0 : idx - 1)
+        const n = next ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx < 0 ? 0 : idx - 1)
         if (list[n]) setActiveId(list[n].id)
-        if (key === 'j' && idx === list.length - 1 && pageRef.current.page < pageRef.current.totalPages) setPage(p => p + 1)
+        if (next && idx === list.length - 1 && pageRef.current.page < pageRef.current.totalPages) setPage(p => p + 1)
         return
       }
       if (e.key === '?') { setShowKeys(v => !v); return }
       if (e.key === 'Escape') { setActiveId(null); return }
       const id = activeRef.current; const a = id ? actions.current.get(id) : undefined
       if (!id || !a) return
-      if (e.key === 'Enter' || key === 'x') {
+      const reject = key === 'x' || e.key === 'Delete' || e.key === 'Backspace'
+      if (e.key === 'Enter' || reject) {
         e.preventDefault()
         if (busyRef.current) return
         busyRef.current = true
-        ;(e.key === 'Enter' ? a.confirm() : a.reject()).then(done => {
+        ;(reject ? a.reject() : a.confirm()).then(done => {
           if (done) setActiveId(nextPendingAfter(id, idx))
         }).finally(() => { busyRef.current = false })
         return
       }
-      if (key === 'p') a.togglePreview()
+      if (key === 'p' || e.key === 'ArrowUp') { e.preventDefault(); a.togglePreview() }
       else if (key === 'v') a.toggleMembers()
       else if (key === '1') a.setMode('same')
       else if (key === '2') a.setMode('variants')
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keyup', onKeyUp)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp) }
   }, [bulkOpen, setShowKeys])
 
   useEffect(() => { fetchGroups() }, [fetchGroups])
@@ -1503,11 +1520,7 @@ export default function MatchingPage() {
           </span>
         </div>
         <p className="text-sm text-gray-500 mb-2">Trin 3: Systemet har fundet varer, der ser ud til at være den samme vare hos flere leverandører. Sig ja, hvis de hører sammen — så bliver de til ét produkt i kataloget med flere leverandører.</p>
-        <details className="group text-sm bg-blue-50 border border-blue-100 rounded-lg px-4 py-2 mb-4 leading-relaxed">
-          <summary className="cursor-pointer font-medium text-blue-800 list-none flex items-center gap-1.5 select-none">
-            <span className="transition-transform group-open:rotate-90">▸</span> Hvad gør du her?
-          </summary>
-          <div className="text-blue-700 mt-1.5 space-y-1.5">
+        <HelpBox className="mb-4">
             <p>Hvert kort er et <strong>forslag</strong> om, at nogle leverandørvarer er den samme vare (eller varianter af den, fx samme fender i flere størrelser eller farver).</p>
             <ul className="list-none space-y-0.5">
               <li>🟰 / 🔀 Vælg først, om det er <strong>samme vare</strong> (fra flere leverandører) eller <strong>varianter</strong> (samme produkt i fx forskellige størrelser eller farver). Ved varianter angiver du, hvad der adskiller dem.</li>
@@ -1515,12 +1528,11 @@ export default function MatchingPage() {
               <li>✕ <strong>Afvis</strong> — de hører ikke sammen. Varerne kommer videre til trin 4.</li>
               <li>☑️ Fjern fluebenet ved en vare, der ikke passer ind i gruppen, før du bekræfter.</li>
             </ul>
-            <p>⌨️ Du kan arbejde med <strong>tastaturet</strong>: <kbd>J</kbd>/<kbd>K</kbd> skifter kort, <kbd>Enter</kbd> bekræfter, <kbd>X</kbd> afviser, <kbd>P</kbd> viser forhåndsvisningen. Tast <kbd>?</kbd> for alle genveje.</p>
+            <p>⌨️ Du kan arbejde med <strong>tastaturet</strong>: <kbd>←</kbd>/<kbd>→</kbd> skifter kort, <kbd>Enter</kbd> bekræfter, <kbd>Delete</kbd> eller <kbd>⌫</kbd> afviser, <kbd>↑</kbd> eller <kbd>Shift</kbd> viser forhåndsvisningen. Tast <kbd>?</kbd> for alle genveje.</p>
             <p>Forslagene står med de <strong>vigtigste først</strong>: varer, der er solgt i butikken (🛒), selvom de ikke er oprettet endnu, derefter flest leverandører og højeste pris.</p>
             <p>Under <a href="/admin/matching/kategorier" className="underline font-medium">Leverandørkategorier</a> vælger du kategori for en hel leverandørkategori på én gang. Har en vare en lært kategori og samme EAN, bekræfter pipelinen den selv, medmindre du har slået det fra for kategorien.</p>
             <p>Fanerne viser, <em>hvorfor</em> varerne er foreslået: <strong>Samme EAN</strong> (stregkode — næsten altid rigtigt), <strong>Lignende navn</strong> (tjek efter) og <strong>Varianter</strong>. Varer uden noget match finder du under <a href="/admin/staging" className="underline font-medium">Nye varer</a>.</p>
-          </div>
-        </details>
+        </HelpBox>
 
         {/* Pipeline panel */}
         <PipelinePanel onDone={fetchGroups} />
@@ -1641,7 +1653,7 @@ export default function MatchingPage() {
 
       {showKeys && (
         <div className="sticky top-[88px] z-10 mx-6 mt-2 max-w-5xl bg-gray-900 text-gray-100 text-xs rounded-lg px-4 py-2.5 flex flex-wrap gap-x-5 gap-y-1.5 items-center shadow">
-          {([['J', 'næste kort'], ['K', 'forrige'], ['Enter', 'bekræft'], ['X', 'afvis'], ['P', 'forhåndsvisning'], ['V', 'vis/skjul varer'],
+          {([['→ / J', 'næste kort'], ['← / K', 'forrige'], ['Enter', 'bekræft'], ['Delete / ⌫ / X', 'afvis'], ['↑ / Shift / P', 'forhåndsvisning'], ['V', 'vis/skjul varer'],
             ['1', 'samme vare'], ['2', 'varianter'], ['Esc', 'slip kortet / forlad et felt'], ['?', 'vis/skjul denne hjælp']] as const).map(([k, t]) => (
             <span key={k} className="whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-white/15 border border-white/20 font-mono">{k}</kbd> {t}</span>
           ))}

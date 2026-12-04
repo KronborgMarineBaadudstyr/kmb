@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { ImportFlow } from '../_import-flow'
+import { HelpBox } from '../_help'
 import { scheduleFor, cronPathsFor } from '@/lib/cron-schedule'
 
 type ImportSummary = {
@@ -85,6 +86,20 @@ function getSummaries(s: Supplier): ImportSummary[] {
   if (products || stock) return [products, stock].filter((x): x is ImportSummary => !!x)
   const last = getLastSummary(s)
   return last ? [last] : []
+}
+
+// Hvorfor en opdelt kørsel gik i stå — lib/import-chain.ts gemmer i sync_state.products_chain, om næste del blev startet
+type ChainNote = { ok: boolean; host?: string; status?: number; tries?: string[]; at: string }
+function stallReason(s: Supplier, sum: ImportSummary): string {
+  const chain = s.sync_state?.products_chain as ChainNote | undefined
+  const fresh = chain && new Date(chain.at).getTime() >= new Date(sum.timestamp).getTime() - 60_000
+  if (!fresh) return 'Næste del blev ikke startet. Delen blev sandsynligvis stoppet af Vercels tidsgrænse på 5 minutter, lige efter den gemte sin status.'
+  if (chain.ok) return `Næste del blev startet (svar ${chain.status} fra ${chain.host}), men den gemte ikke noget bagefter — den blev sandsynligvis stoppet undervejs. Se Vercels log for ${fmtTime(chain.at)}.`
+  const tries = (chain.tries ?? []).join(' · ')
+  const hint = /HTTP 40[13]/.test(tries)
+    ? ' 401/403 betyder, at kaldet blev afvist: enten passer CRON_SECRET ikke, eller Vercels Deployment Protection blokerer det.'
+    : ''
+  return `Næste del kunne ikke startes (${tries || 'ukendt fejl'}).${hint}`
 }
 
 // Bruges kun når forbindelsen afbrydes (serveren er stoppet og kan ikke selv gemme). Ellers gemmer serveren (lib/import-run.ts)
@@ -298,7 +313,7 @@ export default function SuppliersPage() {
     setCronMsg(m => ({ ...m, [supplier.id]: 'Starter på serveren…' }))
     const r = await fetch('/api/admin/cron', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, full: mode === 'stock-full' }),
+      body: JSON.stringify({ path, full: mode === 'stock-full', resume: mode === 'resume' }),
     })
     const j = await r.json().catch(() => ({}))
     setCronMsg(m => ({ ...m, [supplier.id]:
@@ -400,7 +415,20 @@ export default function SuppliersPage() {
     <div className="p-8">
       <ImportFlow className="mb-6" />
       <h2 className="text-2xl font-bold text-gray-900 mb-1">Leverandører</h2>
-      <p className="text-gray-500 mb-8">Trin 1: Hent varer, priser og lager ind fra leverandørerne. Importen kører automatisk hver nat — her kan du også starte den manuelt og sætte leverandørprioritet.</p>
+      <p className="text-gray-500 mb-3">Trin 1: Hent varer, priser og lager ind fra leverandørerne. Importen kører automatisk hver nat — her kan du også starte den manuelt og sætte leverandørprioritet.</p>
+      <HelpBox className="mb-8">
+        <p>Normalt skal du ikke gøre noget her: hver nat henter systemet varer, priser og lager fra alle leverandører. Siden er til at <strong>holde øje</strong> med, at det sker.</p>
+        <ul className="list-none space-y-0.5">
+          <li>✓ <strong>Grå boks</strong> — seneste kørsel gik godt. Tallene viser, hvor mange varer der blev opdateret, matchet til vores produkter eller sendt til gennemgang.</li>
+          <li>⏳ <strong>Gul boks</strong> — en stor import kører i dele á ca. 3½ minut (Vercel tillader højst 5 min pr. kald). Hver del fortsætter, hvor den forrige slap.</li>
+          <li>⚠ <strong>Orange boks</strong> — kørslen gik i stå undervejs. Boksen siger hvorfor; tryk <strong>Fortsæt herfra</strong> for at køre resten nu.</li>
+          <li>✗ <strong>Rød boks</strong> — kørslen fejlede (fx forkert login eller leverandørens fil mangler). Fejlbeskeden står i boksen.</li>
+        </ul>
+        <p><strong>Importér produkter</strong> / <strong>Opdatér lager</strong> starter samme import som om natten, på serveren — du kan godt lukke siden imens. Palbys <em>Fuld opdatering</em> henter hele lagerfilen i stedet for kun ændringerne.</p>
+        <p><strong>Varenumre flere gange i filen</strong>: står det samme varenummer flere gange hos leverandøren, bruges kun én linje. Kræver det dit valg, står det i en gul boks under leverandøren.</p>
+        <p><strong>Prioritet</strong> (pilene): leverandør nr. 1 foretrækkes, når en vare fås hos flere — fx til indkøb og til hvis vejl. pris vi følger.</p>
+        <p>Bagefter: se hvad importen ændrede under <a href="/admin/changes" className="underline font-medium">Import-ændringer</a>, og saml nye varer under <a href="/admin/matching" className="underline font-medium">Saml ens varer</a>.</p>
+      </HelpBox>
 
       {cron && !cron.secret && (
         <div className="mb-6 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800 space-y-1">
@@ -478,7 +506,7 @@ export default function SuppliersPage() {
                         })()}
                       </div>
                       <div>
-                        <span className="text-gray-400 w-28 inline-block">Data opdateret</span>
+                        <span className="text-gray-400 w-28 inline-block" title="Seneste import, der nåede alle varer">Sidst gennemført</span>
                         {s.last_synced_at
                           ? fmtTime(s.last_synced_at)
                           : <span className="text-orange-500">Aldrig</span>}
@@ -646,13 +674,18 @@ export default function SuppliersPage() {
                   onSaved={st => setSuppliers(prev => prev.map(x => x.id === s.id ? { ...x, sync_state: st } : x))} />
 
                 {/* Seneste kørsler — fra DB (produkter og lager hver for sig), når ingen aktiv import i denne session */}
-                {lastImported !== s.id && importing !== s.id && getSummaries(s).map(sum => (
+                {lastImported !== s.id && importing !== s.id && getSummaries(s).map(sum => {
+                  // En opdelt kørsel gemmer status efter hver del (ca. 3½ min). Er der gået mere end 15 min uden ny del, er den gået i stå.
+                  const stalled = sum.stage === 'partial' && Date.now() - new Date(sum.timestamp).getTime() >= 15 * 60_000
+                  return (
                   <div key={sum.kind ?? 'any'} className={`mt-3 first-of-type:mt-4 border-t border-gray-100 pt-3 text-xs rounded px-3 py-2 ${
-                    sum.stage === 'error' ? 'text-red-600 bg-red-50' : sum.stage === 'partial' ? 'text-amber-800 bg-amber-50' : 'text-gray-500 bg-gray-50'
+                    sum.stage === 'error' ? 'text-red-600 bg-red-50' : stalled ? 'text-orange-900 bg-orange-50' : sum.stage === 'partial' ? 'text-amber-800 bg-amber-50' : 'text-gray-500 bg-gray-50'
                   }`}>
                     <div className="flex items-center justify-between mb-1 gap-3 flex-wrap">
                       <span className="font-medium">
-                        {sum.stage === 'error' ? '✗ Seneste kørsel fejlede' : sum.stage === 'partial' ? '⏳ Kørsel i gang (opdelt)' : '✓ Seneste kørsel'}
+                        {sum.stage === 'error' ? '✗ Seneste kørsel fejlede'
+                          : stalled ? `⚠ Kørslen gik i stå efter ${sum.chunks ?? 1} ${(sum.chunks ?? 1) === 1 ? 'del' : 'dele'}`
+                          : sum.stage === 'partial' ? '⏳ Kørsel i gang (opdelt)' : '✓ Seneste kørsel'}
                         <span className="font-normal text-gray-400">
                           {sum.kind && ` · ${KIND_LABEL[sum.kind]}`}
                           {sum.source && ` · ${SOURCE_LABEL[sum.source]}`}
@@ -682,17 +715,30 @@ export default function SuppliersPage() {
                         </span>
                       )}
                       {sum.stage === 'error' && <span>{sum.message}</span>}
-                      {sum.stage === 'partial' && (
+                      {sum.stage === 'partial' && !stalled && (
                         <span>
-                          {(sum.processed ?? 0).toLocaleString('da-DK')} af {sum.total.toLocaleString('da-DK')} varer behandlet efter {sum.chunks ?? 1} {sum.chunks === 1 ? 'del' : 'dele'}
-                          {Date.now() - new Date(sum.timestamp).getTime() < 15 * 60_000
-                            ? ' — næste del fortsætter automatisk'
-                            : ' — stoppede før den var færdig; næste kørsel starter forfra'}
+                          {(sum.processed ?? 0).toLocaleString('da-DK')} af {sum.total.toLocaleString('da-DK')} varer behandlet efter {sum.chunks ?? 1} {sum.chunks === 1 ? 'del' : 'dele'} — næste del fortsætter automatisk
                         </span>
                       )}
+                      {stalled && <span>{(sum.processed ?? 0).toLocaleString('da-DK')} af {sum.total.toLocaleString('da-DK')} varer nået — resten blev ikke behandlet</span>}
                     </div>
+                    {stalled && (
+                      <div className="mt-1.5 space-y-1.5">
+                        <p>{stallReason(s, sum)}</p>
+                        <p className="flex items-center gap-2 flex-wrap">
+                          {sum.kind !== 'stock' && s.sync_state?.products_cursor ? <>
+                            <button onClick={() => startImport(s, 'resume')} disabled={!!serverRuns[s.id]}
+                              className="px-2.5 py-1 rounded bg-orange-700 text-white hover:bg-orange-800 disabled:opacity-50">
+                              {serverRuns[s.id] ? 'Fortsætter…' : 'Fortsæt herfra'}
+                            </button>
+                            <span>— eller vent: næste automatiske kørsel starter forfra.</span>
+                          </> : <span>Næste kørsel starter forfra.</span>}
+                        </p>
+                      </div>
+                    )}
                   </div>
-                ))}
+                  )
+                })}
               </div>
             )
           })}
