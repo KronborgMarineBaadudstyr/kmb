@@ -250,7 +250,7 @@ export async function trackImport<P extends ProgressLike>(
     resume,
     deadline: opts.resumable ? Date.now() + CHUNK_BUDGET_MS : 0,
   }
-  await mergeSyncState(supplierId, { last_run_started_at: now, [cursorKey]: resume })
+  await mergeSyncState(supplierId, { last_run_started_at: now, last_run_kind: opts.kind, [cursorKey]: resume })
 
   let last: P | null = null
   let terminal: P | null = null

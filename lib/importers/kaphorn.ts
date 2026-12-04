@@ -1,5 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
-import { stockQty } from '@/lib/import-run'
+import { stockQty, mergeSyncState, remainingAfterCursor, batchClock, NO_CHUNKING, type ImportCursor, type RunContext } from '@/lib/import-run'
 import { XMLParser } from 'fast-xml-parser'
 import * as ftp from 'basic-ftp'
 import { Writable } from 'stream'
@@ -59,7 +59,8 @@ type KapHornStockRow = {
 }
 
 export type KapHornImportProgress = {
-  stage:     'connecting' | 'downloading' | 'parsing' | 'importing' | 'done' | 'error'
+  stage:     'connecting' | 'downloading' | 'parsing' | 'importing' | 'partial' | 'done' | 'error'
+  cursor?:   ImportCursor     // kun ved 'partial': hvor næste del skal fortsætte
   total:     number
   processed: number
   matched:   number
@@ -192,9 +193,12 @@ function buildSupplierFiles(
 
 // ── Product import ───────────────────────────────────────────
 
+// Kører i dele á ca. 3½ min (RunContext) — ~730 varer med billeder og berigelse når ikke igennem på Vercels 5 min
 export async function importKapHorn(
   onProgress: ProgressCallback,
+  options: Partial<RunContext> = {},
 ): Promise<void> {
+  const { resume, deadline } = { ...NO_CHUNKING, ...options }
   const supabase = createServiceClient()
 
   const { data: supplier, error: supErr } = await supabase
@@ -232,9 +236,11 @@ export async function importKapHorn(
       message: 'Parser productfeed.xml...',
     })
 
-    let products = parseProductFeed(xmlBuf)
-
-    const total = products.length
+    // Sorteret efter varenummer (samme nummer kun én gang), så en opdelt kørsel kan fortsætte efter det sidste
+    const skuOf = (p: KapHornProduct) => String(p['Baltic-Child-Vnr'] ?? '').trim()
+    const all = parseProductFeed(xmlBuf).filter(p => skuOf(p))
+    const total = new Set(all.map(skuOf)).size
+    const products = remainingAfterCursor(all, skuOf, resume)
 
     onProgress({
       stage: 'importing', total, processed: 0, matched: 0,
@@ -269,10 +275,21 @@ export async function importKapHorn(
     const existingStaging = Object.fromEntries(existingStagingRows.map(r => [r.normalized_sku, r]))
 
     const BATCH = 50  // Smaller batches due to PDF downloads
-    const importStart = new Date()
-    let processed = 0, matched = 0, staged = 0, updated = 0, skipped = 0, errors = 0
+    const importStart = resume ? new Date(resume.started_at) : new Date()
+    let processed = resume?.processed ?? 0, matched = resume?.matched ?? 0, staged  = resume?.staged ?? 0
+    let updated   = resume?.updated   ?? 0, skipped = resume?.skipped ?? 0, errors  = resume?.errors ?? 0
 
+    const clock = batchClock(deadline)
     for (let i = 0; i < products.length; i += BATCH) {
+      // Tiden er ved at løbe ud — gem hvor vi er nået til, så næste del fortsætter herfra
+      if (deadline && clock.timeUp() && i > 0) {
+        onProgress({
+          stage: 'partial', total, processed, matched, staged, updated, skipped, errors,
+          message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} behandlet — fortsætter i næste del...`,
+          cursor: { after_sku: skuOf(products[i - 1]), processed, matched, updated, staged, skipped, errors, error_log: resume?.error_log ?? [], started_at: '', chunk: 0 },
+        })
+        return
+      }
       const batch = products.slice(i, i + BATCH)
 
       // Batch EAN lookup
@@ -458,12 +475,9 @@ export async function importKapHorn(
       })
     }
 
-    await supabase.from('suppliers')
-      .update({
-        last_synced_at: new Date().toISOString(),
-        sync_state: { ...(s.sync_state ?? {}), last_product_sync: new Date().toISOString() },
-      })
-      .eq('id', SUPPLIER_ID)
+    // Fletter ind i sync_state (før blev hele sync_state overskrevet med udgaven fra kørslens start)
+    await supabase.from('suppliers').update({ last_synced_at: new Date().toISOString() }).eq('id', SUPPLIER_ID)
+    await mergeSyncState(SUPPLIER_ID, { last_product_sync: new Date().toISOString() })
 
     await flagRecentlyImportedForReview(SUPPLIER_ID, importStart, supabase)
 

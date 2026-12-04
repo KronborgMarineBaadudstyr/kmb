@@ -23,6 +23,7 @@ type ImportSummary = {
 }
 
 const KIND_LABEL   = { products: 'Produkter', stock: 'Lager' } as const
+const RUN_LABEL    = { products: 'Produktimport', stock: 'Lageropdatering' } as const   // overskrift på statusboksene
 const SOURCE_LABEL = { manual: 'Manuel', cron: 'Automatisk' } as const
 const fmtTime = (iso: string) => new Date(iso).toLocaleString('da-DK', { hour12: false, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 function fmtDuration(from?: string, to?: string) {
@@ -424,6 +425,7 @@ export default function SuppliersPage() {
           <li>⚠ <strong>Orange boks</strong> — kørslen gik i stå undervejs. Boksen siger hvorfor; tryk <strong>Fortsæt herfra</strong> for at køre resten nu.</li>
           <li>✗ <strong>Rød boks</strong> — kørslen fejlede (fx forkert login eller leverandørens fil mangler). Fejlbeskeden står i boksen.</li>
         </ul>
+        <p><strong>Produktimport</strong> (varer og priser) og <strong>lageropdatering</strong> er hver sin kørsel og har hver sin boks — en grøn lageropdatering siger ikke noget om, hvordan produktimporten gik.</p>
         <p><strong>Importér produkter</strong> / <strong>Opdatér lager</strong> starter samme import som om natten, på serveren — du kan godt lukke siden imens. Palbys <em>Fuld opdatering</em> henter hele lagerfilen i stedet for kun ændringerne.</p>
         <p><strong>Varenumre flere gange i filen</strong>: står det samme varenummer flere gange hos leverandøren, bruges kun én linje. Kræver det dit valg, står det i en gul boks under leverandøren.</p>
         <p><strong>Prioritet</strong> (pilene): leverandør nr. 1 foretrækkes, når en vare fås hos flere — fx til indkøb og til hvis vejl. pris vi følger.</p>
@@ -515,14 +517,16 @@ export default function SuppliersPage() {
                         // Serveren noterer når en kørsel starter. Er den nyere end seneste afsluttede, blev den ikke færdig.
                         const started = typeof s.sync_state?.last_run_started_at === 'string' ? s.sync_state.last_run_started_at : null
                         if (!started || importing === s.id || serverRuns[s.id]) return null
-                        const finished = [lastSummary, ...getSummaries(s)].filter((x): x is ImportSummary => !!x)
+                        // Kun kørsler af samme type tæller (en færdig lageropdatering siger intet om en produktimport)
+                        const runKind = s.sync_state?.last_run_kind as 'products' | 'stock' | undefined
+                        const finished = [lastSummary, ...getSummaries(s)].filter((x): x is ImportSummary => !!x && (!runKind || !x.kind || x.kind === runKind))
                           .map(x => new Date(x.timestamp).getTime())
                         if (finished.some(t => t >= new Date(started).getTime())) return null
                         const recent = Date.now() - new Date(started).getTime() < 10 * 60_000
                         return (
                           <div className="text-orange-600">
                             <span className="text-gray-400 w-28 inline-block">Ufuldført</span>
-                            Kørsel startet {fmtTime(started)} {recent ? 'kører måske stadig' : 'blev ikke færdig (fx stoppet af tidsgrænsen på 5 min)'}
+                            {runKind ? RUN_LABEL[runKind] : 'Kørsel'} startet {fmtTime(started)} {recent ? 'kører måske stadig (højst 5 min)' : 'blev ikke færdig — den blev stoppet, før den nåede at gemme sit resultat (sandsynligvis Vercels tidsgrænse på 5 min). Start den igen; sker det igen, så sig til'}
                           </div>
                         )
                       })()}
@@ -683,11 +687,13 @@ export default function SuppliersPage() {
                   }`}>
                     <div className="flex items-center justify-between mb-1 gap-3 flex-wrap">
                       <span className="font-medium">
-                        {sum.stage === 'error' ? '✗ Seneste kørsel fejlede'
-                          : stalled ? `⚠ Kørslen gik i stå efter ${sum.chunks ?? 1} ${(sum.chunks ?? 1) === 1 ? 'del' : 'dele'}`
-                          : sum.stage === 'partial' ? '⏳ Kørsel i gang (opdelt)' : '✓ Seneste kørsel'}
+                        {(() => {
+                          const what = sum.kind ? RUN_LABEL[sum.kind] : 'Kørsel'
+                          return sum.stage === 'error' ? `✗ ${what} fejlede`
+                            : stalled ? `⚠ ${what} gik i stå efter ${sum.chunks ?? 1} ${(sum.chunks ?? 1) === 1 ? 'del' : 'dele'}`
+                            : sum.stage === 'partial' ? `⏳ ${what} i gang (opdelt)` : `✓ ${what}`
+                        })()}
                         <span className="font-normal text-gray-400">
-                          {sum.kind && ` · ${KIND_LABEL[sum.kind]}`}
                           {sum.source && ` · ${SOURCE_LABEL[sum.source]}`}
                           {sum.test && ' · test (begrænset antal)'}
                           {sum.chunks && sum.chunks > 1 && sum.stage !== 'partial' && ` · ${sum.chunks} dele`}
