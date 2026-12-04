@@ -10,6 +10,24 @@
 --    stk. solgt i butikken/på fakturaer af varer, der endnu ikke er oprettet (ordrelinjer uden produkt,
 --    koblet via varenr. eller EAN), og højeste vejl. pris i gruppen.
 
+-- 0. Indholdet fra migration 075 (hvis den ikke er kørt) — alt er "IF NOT EXISTS", så det er sikkert at køre igen
+CREATE TABLE IF NOT EXISTS supplier_category_map (
+  supplier_id        uuid NOT NULL REFERENCES suppliers(id) ON DELETE CASCADE,
+  supplier_category  text NOT NULL,
+  category           text NOT NULL,
+  subcategory        text,
+  times_used         int  NOT NULL DEFAULT 1,
+  updated_by         text,
+  updated_at         timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (supplier_id, supplier_category)
+);
+ALTER TABLE staging_match_groups
+  ADD COLUMN IF NOT EXISTS category    text,
+  ADD COLUMN IF NOT EXISTS subcategory text;
+ALTER TABLE supplier_category_map ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON supplier_category_map FROM anon, authenticated;
+GRANT ALL ON supplier_category_map TO service_role;
+
 ALTER TABLE supplier_category_map ADD COLUMN IF NOT EXISTS auto_confirm boolean NOT NULL DEFAULT true;
 
 CREATE OR REPLACE FUNCTION supplier_category_key(raw jsonb)
