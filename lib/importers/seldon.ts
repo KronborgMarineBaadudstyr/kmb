@@ -9,10 +9,8 @@
  *   3. Sæt active = true på leverandørrækken i databasen (migration 076).
  *   4. Tilføj cron-rute i vercel.json + lib/cron-schedule.ts.
  *
- * Priser: afklar om feedets vejledende pris er inkl. eller ekskl. moms.
- *   - Inkl. moms → brug direkte som recommended_sales_price
- *   - Ekskl. moms → gang med 1.25 (se kaphorn.ts for eksempel)
- *   - Indkøbspris er ALTID ekskl. moms
+ * Priser: vejledende priser er inkl. moms — brug direkte som recommended_sales_price.
+ * Indkøbspris er ALTID ekskl. moms.
  */
 
 import { createServiceClient } from '@/lib/supabase/server'
@@ -42,7 +40,7 @@ type ProgressCallback = (p: SeldonImportProgress) => void
 //     sku:                     row.ItemNo,
 //     ean:                     row.EAN || null,
 //     purchase_price:          row.NetPrice > 0 ? row.NetPrice : null,
-//     recommended_sales_price: row.RetailPrice > 0 ? row.RetailPrice : null,  // afklar moms
+//     recommended_sales_price: row.RetailPrice > 0 ? row.RetailPrice : null,  // inkl. moms — brug direkte
 //     stock_quantity:          row.Stock ?? null,
 //     name:                    row.Description,
 //     description:             row.LongDescription || null,

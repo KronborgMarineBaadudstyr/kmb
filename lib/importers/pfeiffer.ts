@@ -1,7 +1,7 @@
 /**
  * Pfeiffer importør
  *
- * Pfeiffer Marine (pfeiffer-marine.de) — rorgear, blokke, beslag. Prisliste. Afklar om vejl. priser er inkl. eller ekskl. moms.
+ * Pfeiffer Marine (pfeiffer-marine.de) — rorgear, blokke, beslag. Prisliste. Vejledende priser er inkl. moms — brug direkte som recommended_sales_price.
  *
  * Implementering:
  *   1. Udfyld fetchPfeifferFeed() nedenfor.

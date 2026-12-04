@@ -1,7 +1,7 @@
 /**
  * Delite importør
  *
- * Delite (delite.dk) — friluft og marine udstyr. Prisliste. Afklar om vejl. priser er inkl. eller ekskl. moms.
+ * Delite (delite.dk) — friluft og marine udstyr. Prisliste. Vejledende priser er inkl. moms — brug direkte som recommended_sales_price.
  *
  * Implementering:
  *   1. Udfyld fetchDeliteFeed() nedenfor.

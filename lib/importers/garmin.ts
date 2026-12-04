@@ -1,7 +1,7 @@
 /**
  * Garmin importør
  *
- * Garmin (garmin.com) — GPS, elektronik, navigation. Afklar om vejl. priser er inkl. eller ekskl. moms (typisk ekskl. for forhandlere).
+ * Garmin (garmin.com) — GPS, elektronik, navigation. Vejledende priser er inkl. moms — brug direkte som recommended_sales_price.
  *
  * Implementering:
  *   1. Udfyld fetchGarminFeed() nedenfor.

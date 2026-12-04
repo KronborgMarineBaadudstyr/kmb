@@ -1,7 +1,7 @@
 /**
  * Raymarine importør
  *
- * Raymarine (raymarine.com) — chartplotters, AIS, autopilot, top 300 varer. Afklar om vejl. priser er inkl. eller ekskl. moms.
+ * Raymarine (raymarine.com) — chartplotters, AIS, autopilot, top 300 varer. Vejledende priser er inkl. moms — brug direkte som recommended_sales_price.
  *
  * Implementering:
  *   1. Udfyld fetchRaymarineFeed() nedenfor.
