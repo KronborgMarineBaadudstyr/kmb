@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 type Ctx = { params: Promise<{ id: string }> }
 
-// POST /api/categories/[id]/image — uploader kategoriens foto/grafik (fliserne i shoppen) til Storage og
+// POST /api/categories/[id]/image — uploader kategoriens hero-billede (bredformat, øverst på kategorisiden) til Storage og
 // sætter categories.image_url. Body: multipart/form-data med "file".
 export async function POST(request: Request, { params }: Ctx) {
   const denied = await requireAdmin(); if (denied) return denied

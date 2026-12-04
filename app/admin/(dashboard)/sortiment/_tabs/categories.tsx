@@ -273,7 +273,7 @@ function CategoryCard({
         >
           {/* Category image thumbnail */}
           {cat.image_url
-            ? <img src={cat.image_url} alt={cat.name} className="w-8 h-8 rounded-md object-cover shrink-0 border border-gray-100" />
+            ? <img src={cat.image_url} alt={cat.name} className="w-16 h-5 rounded object-cover shrink-0 border border-gray-100" />
             : <div className="w-8 h-8 rounded-md bg-gray-100 flex items-center justify-center shrink-0 text-gray-300 text-xs">📂</div>
           }
           <InlineText
@@ -334,7 +334,7 @@ function CategoryCard({
                     if (!r.ok) { alert(j.error ?? 'Upload fejlede'); return }
                     onUpdate(cat.id, { image_url: j.image_url })
                   }} />
-                ⬆ Upload billede (kvadratisk, mindst 600 × 600 px)
+                ⬆ Upload hero-billede (bredformat, fx 1920 × 600 px — vises øverst på kategorisiden)
               </label>
               <input
                 key={cat.image_url ?? ''}

@@ -1,7 +1,6 @@
 import { CategoryTile } from '../_category-tile'
 import type { Metadata } from 'next'
 import { getCategoryTree } from '@/lib/shop/categories'
-import { catIcon } from '../_category-icons'
 
 export const metadata: Metadata = { title: 'Kategorier' }
 export const dynamic = 'force-dynamic'
@@ -26,7 +25,7 @@ export default async function CategoriesPage() {
 
       <div className="ls-catgrid-full">
         {categories.map(c => (
-          <CategoryTile key={c.slug} href={`/kategorier/${c.slug}`} name={c.name} description={c.description} count={c.count} image={c.image_url} icon={catIcon(c.name)} />
+          <CategoryTile key={c.slug} href={`/kategorier/${c.slug}`} name={c.name} />
         ))}
       </div>
 

@@ -3,6 +3,11 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { ProductCard } from './_product-card'
 import { BOATS, getBoatCategories, type BoatSlug } from '@/lib/shop/boat-types'
 import { FREE_SHIPPING_THRESHOLD } from '@/lib/shop/shipping'
+import { getCategoryTree } from '@/lib/shop/categories'
+import { pickFrontpageBanner, KIND_LABEL, type Banner } from '@/lib/shop/banners'
+import { CategoryTile } from './_category-tile'
+
+const TOP_CATEGORIES = 8   // kategoriknapper under "Hvilken båd har du?" (flest varer først)
 
 export const dynamic = 'force-dynamic'
 
@@ -43,22 +48,28 @@ async function getHomeData() {
 
   const total = totalCount ?? 0
 
-  return { boats, newest: newest ?? [], priced: priced ?? [], total }
+  const [tree, banner] = await Promise.all([getCategoryTree(), pickFrontpageBanner()])
+  const topCategories = tree.filter(c => c.count > 0).sort((a, b) => b.count - a.count).slice(0, TOP_CATEGORIES)
+
+  return { boats, newest: newest ?? [], priced: priced ?? [], total, topCategories, banner }
 }
 
 export default async function HomePage() {
-  const { boats, newest, priced, total } = await getHomeData()
+  const { boats, newest, priced, total, topCategories, banner } = await getHomeData()
 
   return (
     <>
       {/* Hero */}
-      <div className="ls-hero">
+      <div className={`ls-hero${banner ? ' ls-hero--split' : ''}`}>
         {/* Dekorativ geometri */}
         <div className="ls-hero-deco" aria-hidden="true">
           <div className="ls-hero-deco-circle ls-hero-deco-circle--1" />
           <div className="ls-hero-deco-circle ls-hero-deco-circle--2" />
           <div className="ls-hero-deco-stripe" />
         </div>
+
+        {/* Kampagne-banner (venstre side) — én ad gangen, ny ved hver visning (Tilbud & kampagner → "Vis på forsiden") */}
+        {banner && <HeroBanner banner={banner} />}
 
         <div className="ls-hero-content">
           <div className="ls-hero-kicker">
@@ -101,6 +112,13 @@ export default async function HomePage() {
         ))}
       </div>
 
+      {/* De største kategorier som knapper */}
+      {topCategories.length > 0 && (
+        <div className="ls-catgrid-full" style={{ marginTop: 14 }}>
+          {topCategories.map(c => <CategoryTile key={c.slug} href={`/kategorier/${c.slug}`} name={c.name} />)}
+        </div>
+      )}
+
       {/* Newest */}
       {newest.length > 0 && (
         <section className="ls-section ls-section--mist" style={{ marginTop: 48 }}>
@@ -132,5 +150,20 @@ export default async function HomePage() {
       )}
 
     </>
+  )
+}
+
+const endDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('da-DK', { day: 'numeric', month: 'long' })
+
+function HeroBanner({ banner }: { banner: Banner }) {
+  return (
+    <Link href={banner.href} className={`ls-hero-banner${banner.image ? ' ls-hero-banner--image' : ''}`}
+      style={banner.image ? { backgroundImage: `url(${JSON.stringify(banner.image)})` } : undefined}>
+      <div className="ls-hero-kicker"><span className="ls-hero-kicker-dot" />{KIND_LABEL[banner.kind]}</div>
+      <h2>{banner.name}</h2>
+      {banner.text && <p>{banner.text}</p>}
+      {banner.end_date && <div className="ls-hero-banner-end">{banner.kind === 'offer' ? 'Tilbud' : 'Gælder'} t.o.m. {endDate(banner.end_date)}</div>}
+      <span className="ls-btn-primary">Se kampagnen</span>
+    </Link>
   )
 }

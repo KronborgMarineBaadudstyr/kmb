@@ -1,7 +1,6 @@
 import Link from 'next/link'
 import { CategoryTile } from './_category-tile'
 import { BOATS, getBoatCategories, type BoatSlug } from '@/lib/shop/boat-types'
-import { catIcon } from './_category-icons'
 import { BoatPrompt } from './_boat-prompt'
 import { boatPromptContext } from '@/lib/shop/user-boat'
 
@@ -35,7 +34,7 @@ export async function BoatCategoriesPage({ boat }: { boat: BoatSlug }) {
 
       <div className="ls-catgrid-full">
         {categories.map(c => (
-          <CategoryTile key={c.slug} href={`/kategorier/${c.slug}?baad=${boat}`} name={c.name} description={c.description} count={c.count} image={c.image_url} icon={catIcon(c.name)} />
+          <CategoryTile key={c.slug} href={`/kategorier/${c.slug}?baad=${boat}`} name={c.name} />
         ))}
       </div>
 
