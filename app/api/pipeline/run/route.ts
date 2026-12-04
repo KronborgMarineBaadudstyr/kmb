@@ -93,7 +93,7 @@ export async function GET() {
       send({ stage: 'auto_confirm', status: 'running', message: 'Bekræfter sikre forslag med lært kategori…' })
       await run.updateStep('auto_confirm', { status: 'running', message: 'Bekræfter sikre forslag med lært kategori…' })
 
-      // Kun forslag med lært placering og uden tvivl — se lib/auto-confirm.ts. Resten venter i Saml ens varer.
+      // Kun forslag med lært kategori og uden tvivl — se lib/auto-confirm.ts. Resten venter i Saml ens varer.
       const ac = await runAutoConfirm(supabase)
       summary.auto_confirmed = ac.ean + ac.parent_sku + ac.single
       send({

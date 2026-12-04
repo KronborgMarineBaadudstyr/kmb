@@ -357,8 +357,8 @@ function BulkConfirmPanel({ groups, onUpdate, onClose, onDone }: {
         <div className="px-5 py-4 border-b border-gray-200">
           <h3 className="text-lg font-bold text-gray-900">Bekræft {groups.length} klare forslag</h3>
           <p className="text-sm text-gray-500 mt-0.5">
-            Samme EAN hos flere leverandører, oprettes som ét produkt med navn og placering som vist. Tjek kategorierne —
-            dit valg huskes for leverandørkategorien, så næste import placerer af sig selv. Fjern fluebenet ved dem, du vil se nærmere på.
+            Samme EAN hos flere leverandører, oprettes som ét produkt med navn og kategori som vist. Tjek kategorierne —
+            dit valg huskes for leverandørkategorien, så næste import får samme kategori af sig selv. Fjern fluebenet ved dem, du vil se nærmere på.
           </p>
         </div>
         <div className="max-h-[60vh] overflow-y-auto">
@@ -370,7 +370,7 @@ function BulkConfirmPanel({ groups, onUpdate, onClose, onDone }: {
                     onChange={e => setPicked(e.target.checked ? new Set(groups.map(g => g.id)) : new Set())} />
                 </th>
                 <th className="px-2 py-2">Produkt</th>
-                <th className="px-2 py-2">Placering</th>
+                <th className="px-2 py-2">Kategori</th>
                 <th className="px-2 py-2 text-right">Pris</th>
                 <th className="px-2 py-2 text-right">Komplet</th>
               </tr>
@@ -443,7 +443,7 @@ function CategoryField({ tree, cat, sub, onChange, suggestion, supplierCats }: {
   return (
     <div className={`mt-3 rounded-lg border px-3 py-2 ${cat ? 'border-gray-200 bg-white' : 'border-amber-300 bg-amber-50'}`}>
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="font-medium text-gray-700">Placering i shoppen</span>
+        <span className="font-medium text-gray-700">Kategori i shoppen</span>
         <select value={cat} onChange={e => onChange(e.target.value, '')}
           className="px-2 py-1 border border-gray-300 rounded text-xs bg-white">
           <option value="">— Vælg kategori —</option>
@@ -460,11 +460,11 @@ function CategoryField({ tree, cat, sub, onChange, suggestion, supplierCats }: {
         {!cat && <span className="text-amber-800">Vælg en kategori — leverandørens egen bruges ikke</span>}
       </div>
       {suggestion?.source === 'lært' && !changed && suggestion.detail && (
-        <p className="text-[11px] text-gray-500 mt-1">Leverandørkategorien &quot;{suggestion.detail}&quot; er tidligere placeret her.</p>
+        <p className="text-[11px] text-gray-500 mt-1">Leverandørkategorien &quot;{suggestion.detail}&quot; har tidligere fået denne kategori.</p>
       )}
       {supplierCats.length > 0 && (
         <p className="text-[11px] text-gray-400 mt-1">
-          Leverandørens kategori: {supplierCats.join(' · ')} — dit valg huskes for den, så næste import placerer af sig selv.
+          Leverandørens kategori: {supplierCats.join(' · ')} — dit valg huskes for den, så næste import får samme kategori af sig selv.
         </p>
       )}
     </div>
@@ -1517,7 +1517,7 @@ export default function MatchingPage() {
             </ul>
             <p>⌨️ Du kan arbejde med <strong>tastaturet</strong>: <kbd>J</kbd>/<kbd>K</kbd> skifter kort, <kbd>Enter</kbd> bekræfter, <kbd>X</kbd> afviser, <kbd>P</kbd> viser forhåndsvisningen. Tast <kbd>?</kbd> for alle genveje.</p>
             <p>Forslagene står med de <strong>vigtigste først</strong>: varer, der er solgt i butikken (🛒), selvom de ikke er oprettet endnu, derefter flest leverandører og højeste pris.</p>
-            <p>Under <a href="/admin/matching/kategorier" className="underline font-medium">Leverandørkategorier</a> placerer du en hel leverandørkategori på én gang. Har en vare en lært placering og samme EAN, bekræfter pipelinen den selv, medmindre du har slået det fra for kategorien.</p>
+            <p>Under <a href="/admin/matching/kategorier" className="underline font-medium">Leverandørkategorier</a> vælger du kategori for en hel leverandørkategori på én gang. Har en vare en lært kategori og samme EAN, bekræfter pipelinen den selv, medmindre du har slået det fra for kategorien.</p>
             <p>Fanerne viser, <em>hvorfor</em> varerne er foreslået: <strong>Samme EAN</strong> (stregkode — næsten altid rigtigt), <strong>Lignende navn</strong> (tjek efter) og <strong>Varianter</strong>. Varer uden noget match finder du under <a href="/admin/staging" className="underline font-medium">Nye varer</a>.</p>
           </div>
         </details>

@@ -3,6 +3,7 @@ import { flagRecentlyImportedForReview } from '@/lib/review-checker'
 import { syncImagesToProduct } from './image-sync'
 import { enrichMatchedProduct } from './product-enrichment'
 import { batchEanLookup, type EanMatch } from './ean-lookup'
+import { mergeSyncState } from '@/lib/import-run'
 
 const API_URL = 'https://scanmarine.dk/api/produkter'
 
@@ -17,7 +18,13 @@ type ScanmarineProduct = {
   ean_number:       string
   weight:           number | null
   stock:            number
+  categories:       string[]        // fra en evt. kategori-kolonne (se CATEGORY_COLUMN)
 }
+
+// Scanmarines CSV har (pr. december 2026) ikke vist en kategori-kolonne. Kommer der en, bruges den automatisk:
+// kolonner hvis navn ligner kategori/varegruppe, samlet til en sti ("Fortøjning > Fendere"). Filens kolonner
+// gemmes i sync_state.feed_columns og vises på Leverandørkategorier.
+const CATEGORY_COLUMN = /categor|kategori|gruppe|group/i
 
 export type ScanmarineImportProgress = {
   stage:     'fetching' | 'parsing' | 'importing' | 'done' | 'error'
@@ -41,7 +48,7 @@ function parseDanishNumber(val: string): number | null {
 }
 
 // Parse semikolon-separeret CSV med multi-linje felter i anførselstegn
-function parseCsv(text: string): ScanmarineProduct[] {
+function parseCsv(text: string): { products: ScanmarineProduct[]; columns: string[] } {
   const results: ScanmarineProduct[] = []
 
   // Fjern Windows line endings
@@ -104,10 +111,11 @@ function parseCsv(text: string): ScanmarineProduct[] {
 
   // Læs header-række
   const header = readRow()
-  if (!header) return results
+  if (!header) return { products: results, columns: [] }
 
   const idx: Record<string, number> = {}
   header.forEach((h, i) => { idx[h.trim()] = i })
+  const catCols = header.map(h => h.trim()).filter(h => CATEGORY_COLUMN.test(h) && !/discount|price/i.test(h))
 
   // Læs data-rækker
   while (pos < len) {
@@ -134,10 +142,11 @@ function parseCsv(text: string): ScanmarineProduct[] {
       ean_number:       ean,
       weight:           parseDanishNumber(get('weight')),
       stock:            parseInt(get('stock') || '0', 10) || 0,
+      categories:       catCols.flatMap(c => get(c).split(/\s*(?:>|\/|\|)\s*/)).map(x => x.trim()).filter(Boolean),
     })
   }
 
-  return results
+  return { products: results, columns: header.map(h => h.trim()) }
 }
 
 export async function importScanmarine(
@@ -172,7 +181,9 @@ export async function importScanmarine(
     message: 'Parser CSV...',
   })
 
-  let products = parseCsv(csvText)
+  const parsed = parseCsv(csvText)
+  let products = parsed.products
+  await mergeSyncState(SUPPLIER_ID, { feed_columns: parsed.columns, feed_columns_at: new Date().toISOString() })
 
   const total = products.length
 
@@ -324,6 +335,7 @@ export async function importScanmarine(
           description:             p.product_desc   || null,
           weight:                  p.weight,
           ean,
+          ...(p.categories.length ? { categories: p.categories } : {}),
         }
 
         if (stagingRow && stagingRow.status !== 'pending_review') {

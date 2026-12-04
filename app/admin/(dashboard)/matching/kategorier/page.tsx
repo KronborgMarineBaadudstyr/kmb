@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ImportFlow } from '../../_import-flow'
 
-// Leverandørkategorier: placér en hel leverandørkategori i vores kategoritræ på én gang.
+// Leverandørkategorier: vælg vores kategori for en hel leverandørkategori på én gang.
 // Reglen bruges af alle forslag i Saml ens varer (kilde "Lært"), af næste import og af den automatiske
 // bekræftelse (lib/auto-confirm.ts) — medmindre "Automatisk" er slået fra for kategorien.
 type Rule = { category: string; subcategory: string | null; auto_confirm: boolean; updated_by?: string | null; updated_at?: string | null }
@@ -16,40 +16,14 @@ type Node = { name: string; subcategories: string[] }
 
 const keyOf = (r: Pick<Row, 'supplier_id' | 'supplier_category'>) => `${r.supplier_id}|${r.supplier_category}`
 
-// Palbys FTP: findes der en fil med katalogets navne? (kun læsning)
-function PalbyFiles() {
-  const [open, setOpen] = useState(false)
-  const [data, setData] = useState<{ entries?: { path: string; size: number; modified: string | null; dir: boolean; files?: number }[]; productColumns?: string[]; error?: string } | null>(null)
-  function load() {
-    setOpen(true); if (data) return
-    fetch('/api/suppliers/palby/ftp-files').then(r => r.json()).then(setData).catch(() => setData({ error: 'Ingen forbindelse' }))
-  }
-  const kb = (n: number) => n > 1048576 ? `${(n / 1048576).toLocaleString('da-DK', { maximumFractionDigits: 1 })} MB` : `${Math.ceil(n / 1024).toLocaleString('da-DK')} KB`
-  const hint = (p: string) => /catalog|katalog|node|categor|kategori|tree|struct/i.test(p) && !/inventitems|stockstatus/i.test(p)
+// Kolonnerne i leverandørens fil ved seneste import (Scanmarine: sync_state.feed_columns)
+function FeedColumns({ rows }: { rows: { name: string; columns: string[]; at: string | null }[] }) {
+  if (!rows.length) return null
   return (
-    <div className="mt-3 max-w-3xl">
-      <button onClick={() => open ? setOpen(false) : load()} className="text-sm text-blue-600 hover:underline">
-        {open ? '▾' : '▸'} Se filerne på Palbys FTP (har de en fil med katalogets navne?)
-      </button>
-      {open && (
-        <div className="mt-2 bg-white border border-gray-200 rounded-lg p-3 text-xs">
-          {!data ? <p className="text-gray-400">Henter fra Palbys FTP…</p> : data.error ? <p className="text-red-700">{data.error}</p> : (
-            <>
-              <ul className="font-mono space-y-0.5">
-                {data.entries!.map(e => (
-                  <li key={e.path} className={hint(e.path) ? 'text-green-800 font-semibold' : 'text-gray-700'}>
-                    {e.path}{e.dir ? ` (${e.files} filer)` : ` · ${kb(e.size)}`}{e.modified ? ` · ${new Date(e.modified).toLocaleDateString('da-DK')}` : ''}
-                    {hint(e.path) && ' ← kan indeholde katalogets navne'}
-                  </li>
-                ))}
-              </ul>
-              {data.productColumns && data.productColumns.length > 0 && (
-                <p className="mt-2 text-gray-500">Kolonner i produktfilen: <span className="font-mono text-gray-700">{data.productColumns.join(', ')}</span></p>
-              )}
-            </>
-          )}
-        </div>
-      )}
+    <div className="mt-2 max-w-3xl text-xs text-gray-500 space-y-1">
+      {rows.map(f => (
+        <p key={f.name}>Kolonner i {f.name}s fil{f.at ? ` (${new Date(f.at).toLocaleDateString('da-DK')})` : ''}: <span className="font-mono text-gray-700">{f.columns.join(', ')}</span></p>
+      ))}
     </div>
   )
 }
@@ -59,6 +33,7 @@ export default function SupplierCategoriesPage() {
   const [tree, setTree] = useState<Node[]>([])
   const [loading, setLoading] = useState(true)
   const [missing, setMissing] = useState(false)
+  const [feeds, setFeeds] = useState<{ name: string; columns: string[]; at: string | null }[]>([])
   const [supplier, setSupplier] = useState('')
   const [onlyOpen, setOnlyOpen] = useState(true)
   const [q, setQ] = useState('')
@@ -67,7 +42,7 @@ export default function SupplierCategoriesPage() {
 
   useEffect(() => {
     fetch('/api/supplier-categories').then(r => r.json()).then(j => {
-      setRows(j.rows ?? []); setTree(j.tree ?? []); setMissing(!!j.migration_missing); setLoading(false)
+      setRows(j.rows ?? []); setTree(j.tree ?? []); setMissing(!!j.migration_missing); setFeeds(j.feeds ?? []); setLoading(false)
     }).catch(() => setLoading(false))
   }, [])
 
@@ -78,7 +53,7 @@ export default function SupplierCategoriesPage() {
       .filter(r => !supplier || r.supplier_id === supplier)
       .filter(r => !onlyOpen || !r.rule || state[keyOf(r)])   // rækker, du lige har rettet, bliver stående
       .filter(r => !needle || r.supplier_category.toLowerCase().includes(needle) || (r.examples ?? []).some(e => e.toLowerCase().includes(needle)))
-      // Uden placering først, derefter flest varer — de største huller øverst
+      // Uden kategori først, derefter flest varer — de største huller øverst
       .sort((a, b) => (a.rule ? 1 : 0) - (b.rule ? 1 : 0) || b.open_items - a.open_items || b.items - a.items || a.supplier_category.localeCompare(b.supplier_category, 'da'))
   }, [rows, supplier, onlyOpen, q, state])
 
@@ -107,16 +82,17 @@ export default function SupplierCategoriesPage() {
         <Link href="/admin/matching" className="text-sm text-blue-600 hover:underline">← Saml ens varer</Link>
         <h2 className="text-xl font-bold text-gray-900 mt-1">Leverandørkategorier</h2>
         <p className="text-sm text-gray-500 max-w-3xl mt-1">
-          Leverandørernes egne kategorier bliver aldrig vist i shoppen, men de gemmes som leverandørinfo. Her placerer du en hel
-          leverandørkategori i <strong>vores</strong> kategorier på én gang. Det gælder alle varer i den, også dem der kommer med næste import,
+          Leverandørernes egne kategorier bliver aldrig vist i shoppen, men de gemmes som leverandørinfo. Her vælger du <strong>vores</strong> kategori for en hel
+          leverandørkategori på én gang. Det gælder alle varer i den, også dem der kommer med næste import,
           og dine valg på kortene i Saml ens varer lander her af sig selv.
         </p>
         <ul className="text-sm text-gray-500 max-w-3xl mt-2 list-disc pl-5 space-y-0.5">
           <li><strong>Automatisk</strong>: forslag med samme EAN (eller varianter, som leverandøren selv har angivet) bekræftes af pipelinen uden at du skal se dem. Slå det fra for en kategori, du vil gennemgå vare for vare.</li>
-          <li>Kategorier uden placering og med mange varer står øverst: de er de bedste bud på kategorier, vi mangler. Mangler der en, opretter du den under <Link href="/admin/sortiment?tab=kategorier" className="underline">Sortiment → Kategorier</Link>.</li>
-          <li>Palby sender ikke navne på kategorierne, kun numre. Hvert nummer står for sig (&quot;Katalog 44&quot;), så du oversætter det én gang ud fra eksemplerne, og det gælder alle varer med nummeret. Scanmarine sender ingen kategorier.</li>
+          <li>Leverandørkategorier uden vores kategori og med mange varer står øverst: de er de bedste bud på kategorier, vi mangler. Mangler der en, opretter du den under <Link href="/admin/sortiment?tab=kategorier" className="underline">Sortiment → Kategorier</Link>.</li>
+          <li>Palby sender ikke navne på kategorierne, kun numre. Hvert nummer står for sig (&quot;Katalog 44&quot;), så du giver det vores kategori én gang ud fra eksemplerne, og det gælder alle varer med nummeret.</li>
+          <li>Scanmarines fil har (endnu) ingen kategori-kolonne. Kommer der en, bruges den automatisk ved næste import — kolonnerne i filen står herunder.</li>
         </ul>
-        <PalbyFiles />
+        <FeedColumns rows={feeds} />
       </div>
 
       {missing && <div className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-4 py-2">Kør migration <code>076_category_overview_priority.sql</code> i Supabase — ellers kan oversigten ikke tælle leverandørkategorierne.</div>}
@@ -124,7 +100,7 @@ export default function SupplierCategoriesPage() {
       {!loading && total > 0 && (
         <div className="max-w-3xl">
           <div className="flex justify-between text-xs text-gray-500 mb-1">
-            <span><strong className="text-gray-800">{placed.toLocaleString('da-DK')}</strong> af {total.toLocaleString('da-DK')} leverandørkategorier placeret
+            <span><strong className="text-gray-800">{placed.toLocaleString('da-DK')}</strong> af {total.toLocaleString('da-DK')} leverandørkategorier har fået vores kategori
               {' '}({itemsPlaced.toLocaleString('da-DK')} af {itemsAll.toLocaleString('da-DK')} varer)</span>
             <span className="tabular-nums">{itemsAll ? Math.round(itemsPlaced / itemsAll * 100) : 0} % af varerne</span>
           </div>
@@ -139,7 +115,7 @@ export default function SupplierCategoriesPage() {
         </select>
         <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Søg i kategori eller varenavn" className="px-2 py-1.5 border border-gray-300 rounded w-64" />
         <label className="flex items-center gap-1.5 text-gray-700">
-          <input type="checkbox" checked={onlyOpen} onChange={e => setOnlyOpen(e.target.checked)} /> Kun uden placering
+          <input type="checkbox" checked={onlyOpen} onChange={e => setOnlyOpen(e.target.checked)} /> Kun uden vores kategori
         </label>
         <span className="text-gray-400 text-xs">{filtered.length.toLocaleString('da-DK')} vist</span>
       </div>
@@ -152,7 +128,7 @@ export default function SupplierCategoriesPage() {
                 <th className="px-3 py-2">Leverandør</th>
                 <th className="px-3 py-2">Leverandørens kategori</th>
                 <th className="px-3 py-2 text-right" title="Varer i alt / heraf ikke behandlet endnu">Varer</th>
-                <th className="px-3 py-2">Vores placering</th>
+                <th className="px-3 py-2">Vores kategori</th>
                 <th className="px-3 py-2" title="Pipelinen må bekræfte Samme EAN-forslag i denne kategori uden din gennemgang">Automatisk</th>
               </tr>
             </thead>
@@ -175,7 +151,7 @@ export default function SupplierCategoriesPage() {
                         <select value={r.rule?.category ?? ''} disabled={st.saving} aria-label={`Kategori for ${r.supplier_category}`}
                           onChange={e => save(r, { category: e.target.value || null, subcategory: null, auto_confirm: r.rule?.auto_confirm ?? true })}
                           className="px-2 py-1 border border-gray-300 rounded text-xs bg-white max-w-[200px]">
-                          <option value="">— Ingen placering —</option>
+                          <option value="">— Ingen kategori —</option>
                           {tree.map(n => <option key={n.name} value={n.name}>{n.name}</option>)}
                         </select>
                         {node && node.subcategories.length > 0 && (
@@ -205,7 +181,7 @@ export default function SupplierCategoriesPage() {
               })}
             </tbody>
           </table>
-          {filtered.length === 0 && <div className="text-center text-gray-400 py-10">{onlyOpen ? 'Alle leverandørkategorier har en placering 🎉' : 'Ingen leverandørkategorier'}</div>}
+          {filtered.length === 0 && <div className="text-center text-gray-400 py-10">{onlyOpen ? 'Alle leverandørkategorier har fået vores kategori 🎉' : 'Ingen leverandørkategorier'}</div>}
           {filtered.length > limit && (
             <div className="text-center py-3"><button onClick={() => setLimit(l => l + 300)} className="text-sm text-blue-600 hover:underline">Vis flere ({(filtered.length - limit).toLocaleString('da-DK')} tilbage)</button></div>
           )}
