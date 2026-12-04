@@ -158,7 +158,7 @@ function stallReason(s: Supplier, sum: ImportSummary): string {
   if (chain.ok) return `Næste del blev startet (svar ${chain.status} fra ${chain.host}), men den gemte ikke noget bagefter — den blev sandsynligvis stoppet undervejs. Se Vercels log for ${fmtTime(chain.at)}.`
   const tries = (chain.tries ?? []).join(' · ')
   if (/HTTP 508/.test(tries))
-    return 'Vercel tillader kun 3–4 dele i træk, før den stopper kæden (HTTP 508). Den fortsætter selv: om natten hvert 20. minut (kl. 00–07), og mens denne side er åben. Du kan også trykke Fortsæt herfra.'
+    return 'Vercel tillader kun 3–4 dele i træk, før den stopper kæden (HTTP 508). Den fortsætter selv: om natten to gange i timen (kl. 00–07), og mens denne side er åben. Du kan også trykke Fortsæt herfra.'
   const hint = /HTTP 40[13]/.test(tries)
     ? ' 401/403 betyder, at kaldet blev afvist: enten passer CRON_SECRET ikke, eller Vercels Deployment Protection blokerer det.'
     : ''

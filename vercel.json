@@ -1,12 +1,25 @@
 {
   "crons": [
-    { "path": "/api/cron/sync-engholm",        "schedule": "0 23 * * *" },
-    { "path": "/api/cron/sync-scanmarine",     "schedule": "15 23 * * *" },
-    { "path": "/api/cron/sync-palby-products", "schedule": "30 23 * * *" },
-    { "path": "/api/cron/sync-columbus",       "schedule": "45 23 * * *" },
-    { "path": "/api/cron/sync-kaphorn",        "schedule": "0 0 * * *" },
-    { "path": "/api/cron/sync-kaphorn-stock",  "schedule": "30 7 * * *" },
-    { "path": "/api/cron/sync-palby-stock",    "schedule": "0 7 * * *" },
-    { "path": "/api/cron/continue-imports",    "schedule": "*/20 23,0,1,2,3,4,5 * * *" }
+    { "path": "/api/cron/sync-engholm",                        "schedule": "0 23 * * *" },
+    { "path": "/api/cron/sync-scanmarine",                     "schedule": "15 23 * * *" },
+    { "path": "/api/cron/sync-palby-products",                 "schedule": "30 23 * * *" },
+    { "path": "/api/cron/sync-columbus",                       "schedule": "45 23 * * *" },
+    { "path": "/api/cron/sync-kaphorn",                        "schedule": "0 0 * * *" },
+    { "path": "/api/cron/sync-kaphorn-stock",                  "schedule": "30 7 * * *" },
+    { "path": "/api/cron/sync-palby-stock",                    "schedule": "0 7 * * *" },
+    { "path": "/api/cron/continue-imports?slot=2310",          "schedule": "10 23 * * *" },
+    { "path": "/api/cron/continue-imports?slot=2340",          "schedule": "40 23 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0010",          "schedule": "10 0 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0040",          "schedule": "40 0 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0110",          "schedule": "10 1 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0140",          "schedule": "40 1 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0210",          "schedule": "10 2 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0240",          "schedule": "40 2 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0310",          "schedule": "10 3 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0340",          "schedule": "40 3 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0410",          "schedule": "10 4 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0440",          "schedule": "40 4 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0510",          "schedule": "10 5 * * *" },
+    { "path": "/api/cron/continue-imports?slot=0540",          "schedule": "40 5 * * *" }
   ]
 }
