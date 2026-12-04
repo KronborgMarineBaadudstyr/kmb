@@ -157,6 +157,8 @@ function stallReason(s: Supplier, sum: ImportSummary): string {
   if (!fresh) return 'Næste del blev ikke startet. Delen blev sandsynligvis stoppet af Vercels tidsgrænse på 5 minutter, lige efter den gemte sin status.'
   if (chain.ok) return `Næste del blev startet (svar ${chain.status} fra ${chain.host}), men den gemte ikke noget bagefter — den blev sandsynligvis stoppet undervejs. Se Vercels log for ${fmtTime(chain.at)}.`
   const tries = (chain.tries ?? []).join(' · ')
+  if (/HTTP 508/.test(tries))
+    return 'Vercel tillader kun 3–4 dele i træk, før den stopper kæden (HTTP 508). Den fortsætter selv: om natten to gange i timen (kl. 00–07), og mens denne side er åben. Du kan også trykke Fortsæt herfra.'
   const hint = /HTTP 40[13]/.test(tries)
     ? ' 401/403 betyder, at kaldet blev afvist: enten passer CRON_SECRET ikke, eller Vercels Deployment Protection blokerer det.'
     : ''
@@ -408,6 +410,23 @@ export default function SuppliersPage() {
       }
     }
   }, [suppliers, serverRuns])
+
+  // Kæden af dele stoppes af Vercel efter 3–4 kald (HTTP 508). Mens siden er åben, fortsætter den selv derfra —
+  // én gang pr. stop (om natten gør /api/cron/continue-imports det samme)
+  const autoResumed = useRef(new Set<string>())
+  useEffect(() => {
+    for (const s of suppliers) {
+      const sum = s.sync_state?.last_products_summary as ImportSummary | undefined
+      const chain = s.sync_state?.products_chain as ChainNote | undefined
+      if (!sum || sum.stage !== 'partial' || !s.sync_state?.products_cursor || serverRuns[s.id]) continue
+      if (heartbeatOf(s, 'products')?.alive || Date.now() - new Date(sum.timestamp).getTime() < 2 * 60_000) continue
+      if (!chain || chain.ok || !(chain.tries ?? []).some(t => t.includes('HTTP 508'))) continue
+      const key = `${s.id}:${sum.timestamp}`
+      if (autoResumed.current.has(key)) continue
+      autoResumed.current.add(key)
+      startImport(s, 'resume')
+    }
+  }, [suppliers, serverRuns])   // eslint-disable-line react-hooks/exhaustive-deps
 
   async function startFileImport(supplier: Supplier) {
     if (importing) return
