@@ -35,10 +35,11 @@ export function slugify(s: string) {
 // Shoppens kategoritræ: de aktive kategorier fra Sortiment → Kategorier (categories) i deres rækkefølge,
 // med underkategorier (categories.subcategories). Antal = produkter med navnet i products.categories
 // (en underkategori med samme navn under to kategorier tælles samlet på fliserne — selve siden er præcis).
-export type ShopSubcategory = { name: string; slug: string; count: number }
+export type ShopSubcategory = { name: string; slug: string; count: number; spellings: string[] }
 export type ShopCategory = {
   name: string; slug: string; description: string | null; image_url: string | null
   boat_types: string[]; count: number; subcategories: ShopSubcategory[]
+  spellings: string[]   // navnet som det står på produkterne — også med andre store/små bogstaver ("Komfort Ombord")
 }
 
 export const getCategoryTree = cache(async (): Promise<ShopCategory[]> => {
@@ -47,16 +48,23 @@ export const getCategoryTree = cache(async (): Promise<ShopCategory[]> => {
       .select('name, description, image_url, boat_types, sort_order, active, subcategories').order('sort_order'),
     getCategoryCounts(),
   ])
-  const n = new Map(counts.map(c => [c.name, c.product_count]))
+  // Store/små bogstaver tæller ikke: gamle produkter har fx "Komfort Ombord", træet "Komfort ombord"
+  const byLower = new Map<string, { names: string[]; count: number }>()
+  for (const c of counts) {
+    const k = c.name.toLowerCase(), e = byLower.get(k) ?? { names: [], count: 0 }
+    e.names.push(c.name); e.count += c.product_count; byLower.set(k, e)
+  }
+  const spell = (name: string) => byLower.get(name.toLowerCase())?.names ?? [name]
+  const n = { get: (name: string) => byLower.get(name.toLowerCase())?.count }
   return (data ?? []).filter(r => r.active !== false).map(r => {
     const subs = (Array.isArray(r.subcategories) ? r.subcategories : []) as { name?: unknown }[]
     return {
       name: r.name as string, slug: slugify(r.name as string),
       description: (r.description as string | null) ?? null, image_url: (r.image_url as string | null) ?? null,
-      boat_types: (r.boat_types as string[] | null) ?? [], count: n.get(r.name as string) ?? 0,
+      boat_types: (r.boat_types as string[] | null) ?? [], count: n.get(r.name as string) ?? 0, spellings: spell(r.name as string),
       subcategories: subs
         .map(s => typeof s?.name === 'string' ? s.name.trim() : '').filter(Boolean)
-        .map(name => ({ name, slug: slugify(name), count: n.get(name) ?? 0 })),
+        .map(name => ({ name, slug: slugify(name), count: n.get(name) ?? 0, spellings: spell(name) })),
     }
   })
 })

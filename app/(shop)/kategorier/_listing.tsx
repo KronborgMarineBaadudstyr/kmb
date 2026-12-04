@@ -32,7 +32,7 @@ async function fetchCards(ids: string[]): Promise<ApiProduct[]> {
 export async function CategoryListing({ title, description, filter, filterKeys, base, parent, subTiles, sp }: {
   title: string
   description: string | null
-  filter: string[]
+  filter: string[][]          // grupper af stavemåder (kategori, evt. underkategori)
   filterKeys: string[]
   base: string                                   // fx /kategorier/sikkerhed
   parent?: { name: string; href: string }        // brødkrumme på en underkategori

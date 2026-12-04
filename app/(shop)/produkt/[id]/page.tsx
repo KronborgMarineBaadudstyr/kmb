@@ -171,8 +171,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const cats = (p.categories as string[] | null) ?? []
   const firstCat = cats[0]
   // Brødkrumme: kategori → underkategori (hvis produktets næste kategori er en underkategori af den første)
-  const treeCat = tree.find(c => c.name === firstCat)
-  const subCat = treeCat?.subcategories.find(s => cats.slice(1).includes(s.name))
+  const treeCat = tree.find(c => c.name.toLowerCase() === firstCat?.toLowerCase())
+  const subCat = treeCat?.subcategories.find(s => cats.slice(1).some(c => c.toLowerCase() === s.name.toLowerCase()))
 
 
   function fmtPrice(n: number) {

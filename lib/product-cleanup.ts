@@ -9,15 +9,22 @@ import { loadCategoryRules, type CategoryChoice, type CategoryRule } from '@/lib
 
 export type ForeignCategory = {
   name: string; product_count: number; examples: string[]
-  suggestion: (CategoryChoice & { source: 'regel' | 'nøgleord' }) | null
+  suggestion: (CategoryChoice & { source: 'stavemåde' | 'regel' | 'nøgleord' }) | null
 }
 export const ISSUES = ['no_category', 'no_image', 'no_description', 'no_brand', 'no_price'] as const
 export type Issue = typeof ISSUES[number]
 
 // Ren funktion: forslag til et fremmed kategorinavn — en lært regel for en leverandørkategori med samme navn
 // (hele stien eller sidste led), ellers vores kategoriers nøgleord.
+// Først: samme navn som vores kategori/underkategori med andre store/små bogstaver ("Komfort Ombord" → "Komfort ombord").
 export function suggestForForeign(name: string, tree: DBCategory[], rules: CategoryRule[]): ForeignCategory['suggestion'] {
   const low = name.toLowerCase()
+  const same = tree.find(c => c.name.toLowerCase() === low)
+  if (same) return { category: same.name, subcategory: null, source: 'stavemåde' }
+  for (const c of tree) {
+    const sub = (c.subcategories ?? []).find(x => x.name.toLowerCase() === low)
+    if (sub) return { category: c.name, subcategory: sub.name, source: 'stavemåde' }
+  }
   const hits = rules.filter(r => {
     const p = r.supplier_category.toLowerCase()
     return p === low || p.endsWith(' > ' + low)
