@@ -1,11 +1,12 @@
 {
   "crons": [
-    { "path": "/api/cron/sync-engholm",        "schedule": "0 23 * * *"        },
-    { "path": "/api/cron/sync-scanmarine",     "schedule": "15 23 * * *"       },
-    { "path": "/api/cron/sync-palby-products", "schedule": "30 23 * * *"       },
-    { "path": "/api/cron/sync-columbus",       "schedule": "45 23 * * *"       },
-    { "path": "/api/cron/sync-kaphorn",        "schedule": "0 0 * * *"         },
+    { "path": "/api/cron/sync-engholm",        "schedule": "0 23 * * *" },
+    { "path": "/api/cron/sync-scanmarine",     "schedule": "15 23 * * *" },
+    { "path": "/api/cron/sync-palby-products", "schedule": "30 23 * * *" },
+    { "path": "/api/cron/sync-columbus",       "schedule": "45 23 * * *" },
+    { "path": "/api/cron/sync-kaphorn",        "schedule": "0 0 * * *" },
     { "path": "/api/cron/sync-kaphorn-stock",  "schedule": "30 7 * * *" },
-    { "path": "/api/cron/sync-palby-stock",    "schedule": "0 7 * * *"  }
+    { "path": "/api/cron/sync-palby-stock",    "schedule": "0 7 * * *" },
+    { "path": "/api/cron/continue-imports",    "schedule": "*/20 23,0,1,2,3,4,5 * * *" }
   ]
 }

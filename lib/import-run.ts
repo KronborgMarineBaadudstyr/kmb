@@ -98,7 +98,7 @@ export function batchClock(deadline: number) {
 // Tid pr. del: Vercel stopper efter 300 sek. Resten går til afslutning (gem, review-tjek).
 const CHUNK_BUDGET_MS = 200_000
 const HEARTBEAT_MS    = 15_000
-const MAX_CHUNKS      = 30
+const MAX_CHUNKS      = 100   // en ny kæde startes af continue-imports; 30 var for lidt til Palby
 
 // Atomisk via merge_sync_state() (migration 079) — livstegn, sammendrag og importørens egne nøgler skrives tæt på
 // hinanden og må ikke overskrive hinanden. Uden migrationen: læs, flet og skriv tilbage som før.
