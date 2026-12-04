@@ -25,16 +25,23 @@ export type CategoryContext = {
   noAuto: Set<string>                    // regler, hvor automatisk bekræftelse er slået fra (migration 076)
 }
 
-// Leverandørens kategori-sti fra staging-rådata, fx ["Ankring", "Kæder"] → "Ankring > Kæder".
-// Palby sender kun katalognumre (catalog_node_ids) → "Katalog 12,44". Scanmarine sender ingen kategori.
-// Samme regel i SQL: supplier_category_key() (migration 076) — ret begge steder.
-export function supplierCategoryKey(raw: Record<string, unknown> | null | undefined): string | null {
+// Leverandørens kategori(er) fra staging-rådata:
+//   categories ["Ankring", "Kæder"] → ["Ankring > Kæder"]  (Engholm, Columbus, Kap-Horn, HF Industri)
+//   Palby sender kun katalognumre: catalog_node_ids "12,44" → ["Katalog 12", "Katalog 44"] — hvert nummer
+//   oversættes for sig til vores kategori (Leverandørkategorier). Scanmarine sender ingen kategori.
+// Samme regel i SQL: supplier_category_keys() (migration 077) — ret begge steder.
+export function supplierCategoryKeys(raw: Record<string, unknown> | null | undefined): string[] {
   const c = raw?.categories
   const parts = Array.isArray(c) ? c.map(x => String(x ?? '').trim()).filter(Boolean)
     : typeof c === 'string' && c.trim() ? [c.trim()] : []
-  if (parts.length) return parts.join(' > ')
+  if (parts.length) return [parts.join(' > ')]
   const nodes = raw?.catalog_node_ids
-  return typeof nodes === 'string' && nodes.trim() ? `Katalog ${nodes.trim()}` : null
+  if (typeof nodes !== 'string') return []
+  return [...new Set(nodes.split(/[\s,;|]+/).filter(Boolean))].map(n => `Katalog ${n}`)
+}
+// Første kategori (til visning)
+export function supplierCategoryKey(raw: Record<string, unknown> | null | undefined): string | null {
+  return supplierCategoryKeys(raw)[0] ?? null
 }
 
 // Er (kategori, underkategori) en del af vores træ? Returnerer den rensede udgave eller null.
@@ -52,12 +59,14 @@ export function suggestCategory(
   const picked = chosen?.category ? validChoice(ctx.tree, chosen.category, chosen.subcategory) : null
   if (picked) return { ...picked, source: 'valgt' }
 
-  for (const m of members) {
-    const key = supplierCategoryKey(m.raw_data)
-    const hit = key ? ctx.maps.get(`${m.supplier_id}|${key}`) : undefined
+  // Flere katalognumre (Palby) kan hver have en regel — en regel med underkategori er den mest præcise
+  let best: CategorySuggestion = null
+  for (const m of members) for (const key of supplierCategoryKeys(m.raw_data)) {
+    const hit = ctx.maps.get(`${m.supplier_id}|${key}`)
     const ok = hit ? validChoice(ctx.tree, hit.category, hit.subcategory) : null
-    if (ok) return { ...ok, source: 'lært', detail: key!, rule: `${m.supplier_id}|${key}` }
+    if (ok && (!best || (!best.subcategory && ok.subcategory))) best = { ...ok, source: 'lært', detail: key, rule: `${m.supplier_id}|${key}` }
   }
+  if (best) return best
 
   const kw = assignFromDB(name, ctx.tree)
   if (kw.category) return { category: kw.category, subcategory: kw.subcategory, source: 'nøgleord' }
@@ -116,8 +125,9 @@ export async function learnCategory(
 ): Promise<number> {
   const rows = new Map<string, { supplier_id: string; supplier_category: string }>()
   for (const m of members) {
-    const key = supplierCategoryKey(m.raw_data)
-    if (key) rows.set(`${m.supplier_id}|${key}`, { supplier_id: m.supplier_id, supplier_category: key })
+    // Har varen flere katalognumre (Palby), ved vi ikke hvilket valget gælder — de oversættes på Leverandørkategorier
+    const keys = supplierCategoryKeys(m.raw_data)
+    if (keys.length === 1) rows.set(`${m.supplier_id}|${keys[0]}`, { supplier_id: m.supplier_id, supplier_category: keys[0] })
   }
   if (!rows.size) return 0
   const now = new Date().toISOString()

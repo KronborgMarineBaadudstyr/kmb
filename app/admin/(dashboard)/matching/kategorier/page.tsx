@@ -16,6 +16,44 @@ type Node = { name: string; subcategories: string[] }
 
 const keyOf = (r: Pick<Row, 'supplier_id' | 'supplier_category'>) => `${r.supplier_id}|${r.supplier_category}`
 
+// Palbys FTP: findes der en fil med katalogets navne? (kun læsning)
+function PalbyFiles() {
+  const [open, setOpen] = useState(false)
+  const [data, setData] = useState<{ entries?: { path: string; size: number; modified: string | null; dir: boolean; files?: number }[]; productColumns?: string[]; error?: string } | null>(null)
+  function load() {
+    setOpen(true); if (data) return
+    fetch('/api/suppliers/palby/ftp-files').then(r => r.json()).then(setData).catch(() => setData({ error: 'Ingen forbindelse' }))
+  }
+  const kb = (n: number) => n > 1048576 ? `${(n / 1048576).toLocaleString('da-DK', { maximumFractionDigits: 1 })} MB` : `${Math.ceil(n / 1024).toLocaleString('da-DK')} KB`
+  const hint = (p: string) => /catalog|katalog|node|categor|kategori|tree|struct/i.test(p) && !/inventitems|stockstatus/i.test(p)
+  return (
+    <div className="mt-3 max-w-3xl">
+      <button onClick={() => open ? setOpen(false) : load()} className="text-sm text-blue-600 hover:underline">
+        {open ? '▾' : '▸'} Se filerne på Palbys FTP (har de en fil med katalogets navne?)
+      </button>
+      {open && (
+        <div className="mt-2 bg-white border border-gray-200 rounded-lg p-3 text-xs">
+          {!data ? <p className="text-gray-400">Henter fra Palbys FTP…</p> : data.error ? <p className="text-red-700">{data.error}</p> : (
+            <>
+              <ul className="font-mono space-y-0.5">
+                {data.entries!.map(e => (
+                  <li key={e.path} className={hint(e.path) ? 'text-green-800 font-semibold' : 'text-gray-700'}>
+                    {e.path}{e.dir ? ` (${e.files} filer)` : ` · ${kb(e.size)}`}{e.modified ? ` · ${new Date(e.modified).toLocaleDateString('da-DK')}` : ''}
+                    {hint(e.path) && ' ← kan indeholde katalogets navne'}
+                  </li>
+                ))}
+              </ul>
+              {data.productColumns && data.productColumns.length > 0 && (
+                <p className="mt-2 text-gray-500">Kolonner i produktfilen: <span className="font-mono text-gray-700">{data.productColumns.join(', ')}</span></p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function SupplierCategoriesPage() {
   const [rows, setRows] = useState<Row[]>([])
   const [tree, setTree] = useState<Node[]>([])
@@ -76,8 +114,9 @@ export default function SupplierCategoriesPage() {
         <ul className="text-sm text-gray-500 max-w-3xl mt-2 list-disc pl-5 space-y-0.5">
           <li><strong>Automatisk</strong>: forslag med samme EAN (eller varianter, som leverandøren selv har angivet) bekræftes af pipelinen uden at du skal se dem. Slå det fra for en kategori, du vil gennemgå vare for vare.</li>
           <li>Kategorier uden placering og med mange varer står øverst: de er de bedste bud på kategorier, vi mangler. Mangler der en, opretter du den under <Link href="/admin/sortiment?tab=kategorier" className="underline">Sortiment → Kategorier</Link>.</li>
-          <li>Palby sender kun katalognumre (&quot;Katalog …&quot;), så se på eksemplerne. Scanmarine sender ingen kategorier.</li>
+          <li>Palby sender ikke navne på kategorierne, kun numre. Hvert nummer står for sig (&quot;Katalog 44&quot;), så du oversætter det én gang ud fra eksemplerne, og det gælder alle varer med nummeret. Scanmarine sender ingen kategorier.</li>
         </ul>
+        <PalbyFiles />
       </div>
 
       {missing && <div className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-4 py-2">Kør migration <code>076_category_overview_priority.sql</code> i Supabase — ellers kan oversigten ikke tælle leverandørkategorierne.</div>}

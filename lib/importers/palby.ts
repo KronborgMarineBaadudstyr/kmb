@@ -708,3 +708,44 @@ async function applyStockRows(
 
   return { updated, skipped, errors }
 }
+
+// ── Hvad ligger på Palbys FTP? (Leverandørkategorier → "Se Palbys filer") ──
+// Palby sender kun katalognumre på varerne. Listen viser, om de også har en fil med katalogets navne,
+// og produktfilens kolonner (kun overskriftslinjen hentes).
+export type PalbyFtpEntry = { path: string; size: number; modified: string | null; dir: boolean; files?: number }
+export async function listPalbyFtp(): Promise<{ entries: PalbyFtpEntry[]; productColumns: string[] }> {
+  const supabase = createServiceClient()
+  const { data: supplier } = await supabase.from('suppliers')
+    .select('id, ftp_host, ftp_port, ftp_user, ftp_password, sync_state').eq('name', 'Palby').single()
+  if (!supplier?.ftp_host) throw new Error('Palby FTP-legitimationsoplysninger mangler')
+  const client = await ftpConnect(supplier as SupplierRow)
+  try {
+    const entries: PalbyFtpEntry[] = []
+    for (const f of await client.list('/')) {
+      const path = `/${f.name}`
+      if (f.isDirectory) {
+        const inner = await client.list(path).catch(() => [])
+        entries.push({ path: path + '/', size: 0, modified: f.modifiedAt?.toISOString() ?? null, dir: true, files: inner.length })
+        // Mapper med få filer vises med indhold (delta-mappen har hundredvis af lagerfiler)
+        if (inner.length <= 30) for (const g of inner)
+          entries.push({ path: `${path}/${g.name}`, size: g.size, modified: g.modifiedAt?.toISOString() ?? null, dir: g.isDirectory })
+      } else {
+        entries.push({ path, size: f.size, modified: f.modifiedAt?.toISOString() ?? null, dir: false })
+      }
+    }
+    // Kun starten af produktfilen: stop overførslen når første linje er hentet
+    let head = Buffer.alloc(0)
+    const sink = new Writable({
+      write(chunk: Buffer, _enc: string, cb: (e?: Error) => void) {
+        head = Buffer.concat([head, chunk])
+        if (head.includes(0x0a) || head.length > 65536) cb(new Error('nok')); else cb()
+      },
+    })
+    await client.downloadTo(sink, FILES.productFull).catch(() => undefined)
+    const firstLine = head.toString('latin1').split(/\r?\n/)[0] ?? ''
+    const productColumns = firstLine ? firstLine.split(',').map(c => c.replace(/^"|"$/g, '').trim()).filter(Boolean) : []
+    return { entries, productColumns }
+  } finally {
+    client.close()
+  }
+}

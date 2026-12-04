@@ -1,7 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/api-admin'
-import { loadCategoryContext, suggestCategory, supplierCategoryKey } from '@/lib/category-suggest'
+import { loadCategoryContext, suggestCategory, supplierCategoryKeys } from '@/lib/category-suggest'
 
 export const dynamic = 'force-dynamic'
 
@@ -151,7 +151,7 @@ export async function GET(request: Request) {
       ...g,
       members: ms,
       category_suggestion,
-      supplier_categories: [...new Set(ms.map(m => supplierCategoryKey(m.raw_data)).filter((x): x is string => !!x))],
+      supplier_categories: [...new Set(ms.flatMap(m => supplierCategoryKeys(m.raw_data)))],
     }
   })
 
