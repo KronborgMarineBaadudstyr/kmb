@@ -3,6 +3,7 @@ import { normalizeUnit, resolveUnit } from './unit-normalizer'
 import { flagRecentlyImportedForReview } from '@/lib/review-checker'
 import { batchEanLookup } from './ean-lookup'
 import { loadImportState, writeBatch, type WriteItem } from './batch-writer'
+import { backorderQty } from '@/lib/supplier-availability'
 import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, sameProductCheapest, batchClock, stockQty } from '@/lib/import-run'
 
 const SUPPLIER_ID = '37d879e5-c0f7-48ae-b514-168264c80f9f'
@@ -224,6 +225,9 @@ export async function importEngholm(
             category:        decode(p.category || ''),
             lastUpdate:      p.lastUpdate    || null,
             details:         decodedDetails,
+            // Negativt lager hos Engholm = restordrekø (vises på Indkøb, lib/supplier-availability.ts).
+            // Kun med når der er restordre — så ændres fingeraftrykket ikke for alle andre varer
+            ...(backorderQty(p.stock) ? { backorder_qty: backorderQty(p.stock) } : {}),
           },
           variant_id: null,
           is_active:  true,
