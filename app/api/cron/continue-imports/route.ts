@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   const origin = new URL(request.url).origin
   for (const supplier of stalled) {
     const r = RESUMABLE[supplier]
-    after(() => runPart({ base: origin, path: r.path, supplier, kind: 'products', run: r.run, resumable: true, resume: true }))
+    after(() => runPart({ base: origin, path: r.path, supplier, kind: 'products', run: r.run, resumable: true, resume: true, startedBy: 'pickup' }))
   }
   console.log(`[cron] continue-imports: ${stalled.length ? stalled.join(', ') : 'intet at fortsætte'}`)
   return NextResponse.json({ ok: true, resumed: stalled }, { status: stalled.length ? 202 : 200 })

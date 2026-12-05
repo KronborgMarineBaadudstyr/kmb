@@ -21,6 +21,20 @@ type ImportSummary = {
   test?:     boolean          // kun på gamle kørsler — testmodus er fjernet
   chunks?:   number                   // antal dele en opdelt kørsel har brugt
   timing?:   { fetch_s: number; prep_s: number; items_s: number; items: number }   // seneste del (lib/import-run.ts)
+  parts?:    PartLog[]                // opdelte kørsler: hver del med tider og hvem der startede den
+}
+type PartLog = { n: number; start: string; end: string; by?: 'cron' | 'chain' | 'pickup' | 'manual' | 'resume'; items: number; stage: string }
+const BY_LABEL = {
+  cron:   'Vercels natlige kørsel',
+  chain:  'forrige del',
+  pickup: 'natlig opsamling af kørsler i stå',
+  manual: 'dig (knappen)',
+  resume: 'dig (Fortsæt herfra)',
+} as const
+const fmtClock = (iso: string) => new Date(iso).toLocaleTimeString('da-DK', { hour12: false, hour: '2-digit', minute: '2-digit' })
+const fmtGap = (from: string, to: string) => {
+  const sec = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000))
+  return sec < 60 ? `${sec} sek` : sec < 3600 ? `${Math.round(sec / 60)} min` : `${Math.floor(sec / 3600)} t ${Math.round((sec % 3600) / 60)} min`
 }
 
 const KIND_LABEL   = { products: 'Produkter', stock: 'Lager' } as const
@@ -146,7 +160,38 @@ function LiveBox({ kind, live }: { kind: 'products' | 'stock'; live: { hb: Heart
 }
 
 // Hvorfor en opdelt kørsel gik i stå — lib/import-chain.ts gemmer i sync_state.products_chain, om næste del blev startet
-type ChainNote = { ok: boolean; host?: string; status?: number; tries?: string[]; at: string }
+type ChainNote = { ok: boolean; host?: string; status?: number; tries?: string[]; at: string; after_part?: number; run_started_at?: string; elapsed_s?: number }
+const chainText = (c: ChainNote) =>
+  (c.ok ? `lykkedes (svar ${c.status} fra ${c.host})` : `fejlede (${(c.tries ?? []).join(' · ') || 'ukendt fejl'})`)
+  + (c.elapsed_s != null ? ` — ${c.elapsed_s} s inde i delen` : '')
+
+// Delene i en opdelt kørsel: hvornår hver kørte, hvem der startede den, og om kæden fra forrige del virkede
+function PartsLog({ s, sum }: { s: Supplier; sum: ImportSummary }) {
+  const parts = sum.parts ?? []
+  const log = ((s.sync_state?.products_chain_log ?? []) as ChainNote[]).filter(c => c.run_started_at && c.run_started_at === sum.started_at)
+  const last = s.sync_state?.products_chain as ChainNote | undefined
+  if (parts.length === 0 && !last) return null
+  return (
+    <div className="mt-1 text-[11px] opacity-80 space-y-0.5">
+      {parts.map((p, i) => {
+        const prev = parts[i - 1]
+        const chain = log.find(c => c.after_part === p.n - 1)
+        return (
+          <div key={p.n}>
+            Del {p.n}: {fmtClock(p.start)}–{fmtClock(p.end)} · {p.items.toLocaleString('da-DK')} varer · startet af {p.by ? BY_LABEL[p.by] : 'ukendt'}
+            {prev && ` · ${fmtGap(prev.end, p.start)} efter del ${prev.n}`}
+            {chain && !chain.ok && <span className="text-red-600"> · kæden fra del {prev?.n ?? p.n - 1} {chainText(chain)}</span>}
+          </div>
+        )
+      })}
+      {last && (
+        <div title="Når en del ikke når alle varer, starter den selv næste del (lib/import-chain.ts)">
+          Seneste forsøg på at starte næste del: {fmtTime(last.at)}{last.after_part ? ` (efter del ${last.after_part})` : ''} — {chainText(last)}
+        </div>
+      )}
+    </div>
+  )
+}
 function stallReason(s: Supplier, sum: ImportSummary): string {
   // Næste del startede (den har skrevet livstegn efter delens status), men døde undervejs
   const live = heartbeatOf(s, 'products')
@@ -867,6 +912,7 @@ export default function SuppliersPage() {
                         {sum.chunks ? `Del ${sum.chunks}` : 'Tid'}: hent og læs fil {sum.timing.fetch_s} s · opslag + første batch {sum.timing.prep_s} s · {sum.timing.items.toLocaleString('da-DK')} varer i alt på {sum.timing.prep_s + sum.timing.items_s} s
                       </div>
                     )}
+                    {sum.kind !== 'stock' && <PartsLog s={s} sum={sum} />}
                     {stalled && (
                       <div className="mt-1.5 space-y-1.5">
                         <p>{stallReason(s, sum)}</p>

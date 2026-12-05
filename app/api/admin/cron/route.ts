@@ -26,6 +26,7 @@ export async function POST(request: Request) {
   const url = new URL(path, request.url)
   if (full && path === '/api/cron/sync-palby-stock') url.searchParams.set('full', '1')
   if (resume) url.searchParams.set('continue', '1')   // fortsæt en opdelt kørsel, der gik i stå (lib/import-chain.ts)
+  url.searchParams.set('by', resume ? 'resume' : 'manual')   // vises pr. del på Leverandører (og kørslen står som Manuel)
   const headers: Record<string, string> = { Authorization: `Bearer ${secret}` }
   if (process.env.VERCEL_AUTOMATION_BYPASS_SECRET) headers['x-vercel-protection-bypass'] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
   try {
