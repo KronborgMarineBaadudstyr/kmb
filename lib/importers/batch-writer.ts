@@ -8,7 +8,8 @@
  *
  * Nu:
  *  - Hver vare får et fingeraftryk (`import_hash`) af det, importen ville skrive. Det gemmes i
- *    product_suppliers.extra_data / supplier_product_staging.raw_data. Er det uændret siden sidst, røres kun
+ *    product_suppliers.extra_data / supplier_product_staging.raw_data og hentes pr. batch på id (de store
+ *    jsonb-felter for alle rækker på én gang gav "statement timeout"). Er det uændret siden sidst, røres kun
  *    `updated_at` (i samlede kald á 100) — "sidst set" bruges til udgåede varer og review-tjekket.
  *    Berigelse og billeder springes over for uændrede varer (de blev lavet, da varen sidst ændrede sig).
  *  - Nye rækker indsættes samlet (falder tilbage til én ad gangen ved fejl, så fejlloggen stadig siger hvilken vare)
@@ -30,8 +31,8 @@ export const HASH_KEY = 'import_hash'
 // Hæv tallet, hvis importens regler ændres uden at de skrevne data ændres (så alt skrives igen én gang)
 const HASH_VERSION = 1
 
-export type PsRef      = { id: string; product_id: string; priority: number; hash: string | null }
-export type StagingRef = { id: string; status: string; hash: string | null }
+export type PsRef      = { id: string; product_id: string; priority: number }   // fingeraftrykket hentes pr. batch (hashesFor)
+export type StagingRef = { id: string; status: string }
 export type ImportState = { ps: Map<string, PsRef>; staging: Map<string, StagingRef> }
 
 export type WriteItem = {
@@ -65,32 +66,56 @@ export function digest(v: unknown): string {
   return createHash('sha1').update(JSON.stringify(v)).digest('base64').slice(0, 22)
 }
 
-async function allPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
+// Alle rækker for leverandøren, side for side efter id (keyset — ikke "spring N over", som bliver langsommere for
+// hver side). Kun lette kolonner: fingeraftrykket hentes pr. batch (hashesFor), fordi det ligger i store jsonb-felter
+// med beskrivelser — at læse det for alle rækker på én gang gav "statement timeout" for Palby.
+async function allRows<T extends { id: string }>(
+  fetchPage: (afterId: string | null) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+): Promise<T[]> {
   const out: T[] = []
-  for (let p = 0; ; p++) {
-    const { data, error } = await fetchPage(p * 1000, p * 1000 + 999)
+  let after: string | null = null
+  for (;;) {
+    const { data, error } = await fetchPage(after)
     // Fejl midt i opslaget må ikke ignoreres — så ville kendte varer blive indsat som nye
     if (error) throw new Error(`Kunne ikke hente eksisterende rækker: ${error.message}`)
     const rows = (data ?? []) as T[]
     out.push(...rows)
     if (rows.length < 1000) return out
+    after = rows[rows.length - 1].id
   }
 }
 
-// Leverandørens eksisterende rækker med fingeraftryk — hentes én gang pr. del (sorteret, så sidedelingen er stabil)
+// Leverandørens eksisterende rækker — hentes én gang pr. del
 export async function loadImportState(supabase: Supabase, supplierId: string): Promise<ImportState> {
   const [ps, staging] = await Promise.all([
-    allPages<{ id: string; supplier_sku: string; product_id: string; priority: number; hash: string | null }>((a, b) =>
-      supabase.from('product_suppliers').select(`id, supplier_sku, product_id, priority, hash:extra_data->>${HASH_KEY}`)
-        .eq('supplier_id', supplierId).order('id').range(a, b)),
-    allPages<{ id: string; normalized_sku: string; status: string; hash: string | null }>((a, b) =>
-      supabase.from('supplier_product_staging').select(`id, normalized_sku, status, hash:raw_data->>${HASH_KEY}`)
-        .eq('supplier_id', supplierId).order('id').range(a, b)),
+    allRows<{ id: string; supplier_sku: string; product_id: string; priority: number }>(after => {
+      let q = supabase.from('product_suppliers').select('id, supplier_sku, product_id, priority').eq('supplier_id', supplierId)
+      if (after) q = q.gt('id', after)
+      return q.order('id').limit(1000)
+    }),
+    allRows<{ id: string; normalized_sku: string; status: string }>(after => {
+      let q = supabase.from('supplier_product_staging').select('id, normalized_sku, status').eq('supplier_id', supplierId)
+      if (after) q = q.gt('id', after)
+      return q.order('id').limit(1000)
+    }),
   ])
   return {
-    ps:      new Map(ps.map(r => [r.supplier_sku, { id: r.id, product_id: r.product_id, priority: r.priority, hash: r.hash ?? null }])),
-    staging: new Map(staging.map(r => [r.normalized_sku, { id: r.id, status: r.status, hash: r.hash ?? null }])),
+    ps:      new Map(ps.map(r => [r.supplier_sku, { id: r.id, product_id: r.product_id, priority: r.priority }])),
+    staging: new Map(staging.map(r => [r.normalized_sku, { id: r.id, status: r.status }])),
   }
+}
+
+// Fingeraftryk for batchens eksisterende rækker (opslag på id = primærnøglen, 100 ad gangen).
+// Fejler det, skrives varerne bare fuldt ud som før.
+async function hashesFor(supabase: Supabase, table: 'product_suppliers' | 'supplier_product_staging', ids: string[]): Promise<Map<string, string | null>> {
+  const col = table === 'product_suppliers' ? 'extra_data' : 'raw_data'
+  const out = new Map<string, string | null>()
+  await runPool(Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, i * 100 + 100)), 4, async chunk => {
+    const { data, error } = await supabase.from(table).select(`id, hash:${col}->>${HASH_KEY}`).in('id', chunk)
+    if (error) { console.error('[batch-writer] fingeraftryk:', error.message); return }
+    for (const r of (data ?? []) as { id: string; hash: string | null }[]) out.set(r.id, r.hash ?? null)
+  })
+  return out
 }
 
 const omit = (o: Record<string, unknown>, keys: string[]) => {
@@ -103,6 +128,14 @@ export async function writeBatch(supabase: Supabase, state: ImportState, items: 
   const fail = (msg: string) => { console.error(`[${opts.source}]`, msg); res.errorLog.push(msg); res.errors++ }
   const now = new Date().toISOString()
   const stamp = { updated_at: now, ...(opts.stampStock ? { supplier_stock_updated_at: now } : {}) }
+
+  // ── Fingeraftryk for de eksisterende rækker i batchen ──
+  const psIds = items.flatMap(it => { const r = it.match ? state.ps.get(it.sku) : undefined; return r ? [r.id] : [] })
+  const stIds = items.flatMap(it => { const r = it.match ? undefined : state.staging.get(it.sku); return r ? [r.id] : [] })
+  const [psHash, stHash] = await Promise.all([
+    psIds.length ? hashesFor(supabase, 'product_suppliers', psIds) : new Map<string, string | null>(),
+    stIds.length ? hashesFor(supabase, 'supplier_product_staging', stIds) : new Map<string, string | null>(),
+  ])
 
   // ── Fordel varerne ──
   type PsWrite = { item: WriteItem; match: EanMatch; row: Record<string, unknown>; id?: string }
@@ -119,7 +152,7 @@ export async function writeBatch(supabase: Supabase, state: ImportState, items: 
       const hash = digest({ v: HASH_VERSION, s: item.supplier, o: item.onlyOnInsert ?? [], m: [match.productId, match.variantId], i: item.images ?? [], e: item.enrich ?? {} })
       const supplier = { ...item.supplier, extra_data: { ...((item.supplier.extra_data ?? {}) as Record<string, unknown>), [HASH_KEY]: hash } }
       const ex = state.ps.get(item.sku)
-      if (ex && ex.hash === hash) psTouch.push({ item, match, id: ex.id })
+      if (ex && psHash.get(ex.id) === hash) psTouch.push({ item, match, id: ex.id })
       else if (ex) psUpdate.push({ item, match, id: ex.id, row: { ...omit(supplier, [...(item.onlyOnInsert ?? []), 'variant_id']), priority: ex.priority, ...stamp } })
       else psInsert.push({ item, match, row: { ...supplier, product_id: match.productId, variant_id: match.variantId, priority: 1 } })
     } else {
@@ -129,7 +162,7 @@ export async function writeBatch(supabase: Supabase, state: ImportState, items: 
       const raw = { ...s.raw, [HASH_KEY]: hash }
       const st = state.staging.get(item.sku)
       const handled = !!st && st.status !== 'pending_review'   // behandlet af admin — kun rådata opdateres, status røres ikke
-      if (st && st.hash === hash) stTouch.push({ id: st.id, handled })
+      if (st && stHash.get(st.id) === hash) stTouch.push({ id: st.id, handled })
       else if (st && handled) stUpdate.push({ sku: item.sku, id: st.id, handled, row: {
         raw_data: raw, ...(withUnit ? { normalized_unit: s.unit ?? null, normalized_unit_size: s.unitSize ?? null } : {}), updated_at: now,
       } })
