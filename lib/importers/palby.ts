@@ -6,6 +6,7 @@ import { Writable } from 'stream'
 import { batchEanLookup } from './ean-lookup'
 import { loadImportState, writeBatch, type WriteItem } from './batch-writer'
 import { runPool } from './product-enrichment'
+import { parseSupplierDate } from '@/lib/supplier-availability'
 import { mergeSyncState, prepareImportItems, NO_CHUNKING, type ImportCursor, type RunContext, batchClock, stockQty } from '@/lib/import-run'
 
 // Palby FTP fil-stier
@@ -596,26 +597,30 @@ async function applyStockRows(
     }
     const bySku = new Map(existing.map(r => [r.supplier_sku, r]))
 
-    // Samme lagertal → samme UPDATE: én opdatering pr. forskelligt antal i stedet for én pr. vare
-    const byQty = new Map<number, string[]>()
+    // Samme lagertal og hjemkomstdato → samme UPDATE: én opdatering pr. kombination i stedet for én pr. vare
+    const byQty = new Map<string, { qty: number; expected: string | null; ids: string[] }>()
     for (const row of batch) {
       const ex = bySku.get(String(row.ItemId))
       if (!ex) { skipped++; continue }
       const qty = stockQty(row.OnHandAvailPhysical)
-      const l = byQty.get(qty); if (l) l.push(ex.id); else byQty.set(qty, [ex.id])
+      // Forventet hjemkomst (vises på Indkøb): bekræftet dato før Palbys bedste gæt
+      const expected = parseSupplierDate(row.InStockConfirmed) ?? parseSupplierDate(row.InStockBestGuess)
+      const k = `${qty}|${expected ?? ''}`
+      const g = byQty.get(k); if (g) g.ids.push(ex.id); else byQty.set(k, { qty, expected, ids: [ex.id] })
     }
     const now = new Date().toISOString()
-    const groups = [...byQty].flatMap(([qty, ids]) => {
-      const out: [number, string[]][] = []
-      for (let j = 0; j < ids.length; j += 100) out.push([qty, ids.slice(j, j + 100)])
+    const groups = [...byQty.values()].flatMap(({ qty, expected, ids }) => {
+      const out: [number, string | null, string[]][] = []
+      for (let j = 0; j < ids.length; j += 100) out.push([qty, expected, ids.slice(j, j + 100)])
       return out
     })
-    await runPool(groups, 10, async ([qty, ids]) => {
+    await runPool(groups, 10, async ([qty, expected, ids]) => {
       const { error } = await supabase.from('product_suppliers')
         .update({
           supplier_stock_quantity:   qty,
           item_status:               qty > 0 ? 'active' : 'out_of_stock',
           supplier_stock_updated_at: now,
+          in_stock_expected_date:    expected,
         })
         .in('id', ids)
       if (error) { errors += ids.length; console.error('[palby] lager:', error.message) } else updated += ids.length

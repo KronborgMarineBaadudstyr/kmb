@@ -22,6 +22,14 @@ const REASON: Record<NonNullable<PurchaseLine['reason']>, string> = {
   only:      'Eneste',
 }
 
+// Lev. lager: rød = for få, orange = restordre hos leverandøren (lib/supplier-availability.ts)
+const AV_STYLE = {
+  ok:        'text-gray-500',
+  unknown:   'text-gray-400',
+  short:     'text-red-600 font-medium',
+  backorder: 'text-orange-700 font-medium',
+} as const
+
 const anchor = (g: PurchaseGroup) => `lev-${g.supplier_id ?? 'none'}`
 
 // ── Server actions (går ikke gennem middleware — tjekker selv admin) ────────────
@@ -302,7 +310,7 @@ function LinesForm({ g }: { g: PurchaseGroup }) {
         </thead>
         <tbody className="divide-y divide-gray-50">
           {g.lines.map(l => {
-            const short = l.supplier_stock != null && l.supplier_stock < l.order_qty
+            const av = l.availability
             return (
               <tr key={l.key} className="has-[:checked]:bg-white bg-gray-50/60">
                 {g.supplier_id && (
@@ -329,9 +337,14 @@ function LinesForm({ g }: { g: PurchaseGroup }) {
                   )}
                 </td>
                 <td className="px-4 py-2 text-right tabular-nums text-gray-700 whitespace-nowrap">{kr(l.purchase_price)}</td>
-                <td className={`px-4 py-2 text-right tabular-nums ${short ? 'text-red-600 font-medium' : 'text-gray-500'}`}
-                  title={short ? 'Leverandøren har færre på lager end der skal bestilles' : undefined}>
-                  {l.supplier_stock ?? '—'}
+                <td className={`px-4 py-2 text-right tabular-nums ${AV_STYLE[av?.level ?? 'unknown']}`} title={av?.hint}>
+                  {av ? av.text : (l.supplier_stock ?? '—')}
+                  {l.alternatives.length > 0 && (
+                    <div className="text-[11px] font-normal text-gray-500 whitespace-nowrap"
+                      title={l.alternatives.map(a => `${a.supplier_name}: ${a.stock} på lager · ${kr(a.purchase_price)}`).join('\n')}>
+                      {l.alternatives[0].supplier_name} har {l.alternatives[0].stock}{l.alternatives.length > 1 ? ` (+${l.alternatives.length - 1})` : ''}
+                    </div>
+                  )}
                 </td>
                 <td className="px-4 py-2 text-xs text-gray-500">
                   <OrderLinks numbers={l.orders} />
@@ -409,6 +422,16 @@ export default async function PurchasingPage({
             </ol>
           </section>
           <section>
+            <h4 className="font-semibold text-gray-900 mb-1">Lev. lager, restordre og forventet hjemkomst</h4>
+            <p>
+              Kolonnen <strong>Lev. lager</strong> viser, hvad leverandøren har. <span className="text-red-600 font-medium">Rød</span> = for få på lager,
+              med forventet hjemkomst, hvis leverandøren oplyser den (Columbus, Palby, Kap-Horn).
+              <span className="text-orange-700 font-medium"> Orange “i restordre”</span> = leverandøren (Engholm) har andre kunders bestillinger
+              i kø på varen — regn med længere leveringstid. Har en anden leverandør varen på lager, står den nedenunder
+              (hold musen over for pris). Siden skifter ikke leverandør af sig selv — vælg foretrukken leverandør på produktet, hvis I vil skifte.
+            </p>
+          </section>
+          <section>
             <h4 className="font-semibold text-gray-900 mb-1">Pr. vare eller pr. ordre</h4>
             <p>
               <strong>Pr. vare</strong> samler samme vare fra flere ordrer — til én samlet bestilling hjem til butikken.
@@ -472,6 +495,14 @@ export default async function PurchasingPage({
                   {g.stock.length > 0 && <> · lager</>}
                   {g.total > 0 && <> · {kr0(g.total)}</>}
                   {below && <span className="text-amber-700"> · under min. {kr0(o.min_order!)}</span>}
+                  {(() => {
+                    const bo = g.lines.filter(l => l.availability?.level === 'backorder').length
+                    const short = g.lines.filter(l => l.availability?.level === 'short').length
+                    return <>
+                      {bo > 0 && <span className="text-orange-700"> · {bo} i restordre</span>}
+                      {short > 0 && <span className="text-red-600"> · {short} ikke nok på lager</span>}
+                    </>
+                  })()}
                   {o.cutoff && <> · frist {o.cutoff}</>}
                 </div>
               </a>

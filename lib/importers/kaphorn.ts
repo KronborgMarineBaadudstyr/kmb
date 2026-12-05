@@ -1,4 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
+import { parseSupplierDate } from '@/lib/supplier-availability'
 import { stockQty, mergeSyncState, remainingAfterCursor, batchClock, NO_CHUNKING, type ImportCursor, type RunContext } from '@/lib/import-run'
 import { XMLParser } from 'fast-xml-parser'
 import * as ftp from 'basic-ftp'
@@ -495,6 +496,7 @@ export async function syncKapHornStock(
           supplier_stock_reserved:   0,
           supplier_stock_updated_at: now,
           item_status:               qty > 0 ? 'active' : 'out_of_stock',
+          in_stock_expected_date:    parseSupplierDate(row['First-Free']),   // vises på Indkøb (lib/supplier-availability.ts)
           // Flettes ind — før blev extra_data overskrevet, så produktimportens felter (EAN, pris uden moms …) forsvandt hver morgen
           extra_data: { ...(ex.extra_data ?? {}), first_free: strOrNull(row['First-Free']), supplier_status: String(row.status ?? '').trim() },
         } })
