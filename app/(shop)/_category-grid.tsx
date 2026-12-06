@@ -84,7 +84,7 @@ export function CategoryGrid({ categories, style }: { categories: GridCategory[]
             ))}
           </ul>
           <div className="ls-catpanel-foot">
-            <Link href={oc.href} className="ls-btn">Se alt i {oc.name}</Link>
+            <Link href={oc.href} className="ls-catpanel-all">Se alt i {oc.name} →</Link>
             <button type="button" className="ls-catpanel-close" onClick={close}>Luk</button>
           </div>
         </div>,
