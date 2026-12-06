@@ -105,8 +105,14 @@ const ROADMAP: RoadmapItem[] = [
     blocker: 'beslutning: admind eller eget system — og evt. krav til digital salgsregistrering',
   },
   {
-    title: 'Tilbud som PDF',
-    why: 'Prisoverslag/tilbud til kunder som PDF (plukliste og pakkesedler findes allerede under Ordrer).',
+    title: 'Kampagnekataloger som PDF',
+    why: 'Et katalog ud fra en kampagne på Tilbud & kampagner — kampagnens varer med billeder, priser og tilbudsperiode — til tryk eller til at udgive digitalt.',
+    parts: [
+      'Bygges på kampagnemodulet: samme varer, tilbudsregler (førpris, periode) og billeder som shoppen',
+      'Trykklar PDF (sidestørrelse, beskæring, høj opløsning) og en let udgave til nettet/nyhedsbrev',
+      'Layout efter designguiden: forside, sider pr. kategori, kampagnens bannertekst og -billede',
+    ],
+    blocker: 'større opgave — tages senere',
   },
 ]
 
