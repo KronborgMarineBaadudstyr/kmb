@@ -65,14 +65,12 @@ export type Product = {
   specifications: Record<string, unknown> | null
   video_url: string | null
   bestillingsnummer: string | null
-  pos_product_id: string | null
   meta_title: string | null
   meta_description: string | null
   status: string
   hide_when_out_of_stock: boolean
   created_at: string
   updated_at: string
-  last_synced_pos_at: string | null
   original_number: string | null
   original_number_source: string | null
   variant_of_product_id: string | null
@@ -1500,12 +1498,6 @@ export function ProductDetail({
             onSave={v => patchField({ meta_description: v }, 'meta_description')} saving={saving.has('meta_description')} />
         </dl>
       </Section>
-      <Section title="POS (admind)">
-        <dl>
-          <Field label="POS produkt-ID" value={product.pos_product_id} mono />
-          <Field label="Sidst synkret"  value={product.last_synced_pos_at ? new Date(product.last_synced_pos_at).toLocaleString('da-DK') : null} />
-        </dl>
-      </Section>
       <Section title="Registrering">
         <dl>
           <Field label="Produkt-ID" value={product.id} mono />
@@ -1623,12 +1615,6 @@ export function ProductDetail({
                   onSave={v => patchField({ meta_title: v }, 'meta_title')} saving={saving.has('meta_title')} />
                 <InlineField label="Meta-beskrivelse" value={product.meta_description} multiline
                   onSave={v => patchField({ meta_description: v }, 'meta_description')} saving={saving.has('meta_description')} />
-              </dl>
-            </Section>
-            <Section title="POS (admind)">
-              <dl>
-                <Field label="POS produkt-ID" value={product.pos_product_id} mono />
-                <Field label="Sidst synkret"  value={product.last_synced_pos_at ? new Date(product.last_synced_pos_at).toLocaleString('da-DK') : null} />
               </dl>
             </Section>
             <Section title="Registrering">
