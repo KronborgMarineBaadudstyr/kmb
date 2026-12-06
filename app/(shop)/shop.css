@@ -668,8 +668,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 20px;
+  margin-top: 16px;
 }
+.ls-catpanel-all {
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ls-catpanel-all:hover { text-decoration-thickness: 2px; }
 .ls-catpanel-close {
   background: none;
   border: 0;
@@ -683,7 +691,6 @@
 @media (max-width: 640px) {
   .ls-catpanel { padding: 16px 16px 14px; }
   .ls-catpanel-list { columns: 1; }
-  .ls-catpanel-foot .ls-btn { flex: 1; }
 }
 
 /* ── PRODUCT GRID ────────────────────────────────────────────── */
