@@ -105,8 +105,8 @@ const ROADMAP: RoadmapItem[] = [
     blocker: 'beslutning: admind eller eget system — og evt. krav til digital salgsregistrering',
   },
   {
-    title: 'Pakkeliste og PDF-tilbud',
-    why: 'Plukliste pr. forsendelse og tilbud som PDF til kunder.',
+    title: 'Tilbud som PDF',
+    why: 'Prisoverslag/tilbud til kunder som PDF (plukliste og pakkesedler findes allerede under Ordrer).',
   },
 ]
 
