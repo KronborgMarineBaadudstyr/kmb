@@ -1,12 +1,12 @@
-import { CategoryTile } from '../_category-tile'
+import { CategoryGrid } from '../_category-grid'
 import type { Metadata } from 'next'
-import { getCategoryTree } from '@/lib/shop/categories'
+import { getCategoryTree, gridCategories } from '@/lib/shop/categories'
 
 export const metadata: Metadata = { title: 'Kategorier' }
 export const dynamic = 'force-dynamic'
 
 // Kun de overordnede kategorier (Sortiment → Kategorier, i deres rækkefølge).
-// Underkategorierne vises på kategoriens egen side.
+// Underkategorierne foldes ud under knappen (og vises på kategoriens egen side).
 export default async function CategoriesPage() {
   const categories = await getCategoryTree()
 
@@ -23,11 +23,7 @@ export default async function CategoriesPage() {
         </div>
       </div>
 
-      <div className="ls-catgrid-full">
-        {categories.map(c => (
-          <CategoryTile key={c.slug} href={`/kategorier/${c.slug}`} name={c.name} />
-        ))}
-      </div>
+      <CategoryGrid categories={gridCategories(categories)} />
 
       <div style={{ height: 48 }} />
     </>

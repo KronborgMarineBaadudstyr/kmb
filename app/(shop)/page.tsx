@@ -3,9 +3,9 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { ProductCard } from './_product-card'
 import { BOATS, getBoatCategories, type BoatSlug } from '@/lib/shop/boat-types'
 import { FREE_SHIPPING_THRESHOLD } from '@/lib/shop/shipping'
-import { getCategoryTree } from '@/lib/shop/categories'
+import { getCategoryTree, gridCategories } from '@/lib/shop/categories'
 import { pickFrontpageBanner, KIND_LABEL, type Banner } from '@/lib/shop/banners'
-import { CategoryTile } from './_category-tile'
+import { CategoryGrid } from './_category-grid'
 import { getBoatImages } from '@/lib/shop/boat-settings'
 
 const TOP_CATEGORIES = 8   // kategoriknapper under "Hvilken båd har du?" (flest varer først)
@@ -117,9 +117,7 @@ export default async function HomePage() {
 
       {/* De største kategorier som knapper */}
       {topCategories.length > 0 && (
-        <div className="ls-catgrid-full" style={{ marginTop: 14 }}>
-          {topCategories.map(c => <CategoryTile key={c.slug} href={`/kategorier/${c.slug}`} name={c.name} />)}
-        </div>
+        <CategoryGrid categories={gridCategories(topCategories)} style={{ marginTop: 14 }} />
       )}
 
       {/* Newest */}

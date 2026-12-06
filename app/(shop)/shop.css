@@ -601,6 +601,91 @@
 }
 @media (max-width: 640px) { .ls-catbtn { padding: 12px 10px; } }
 
+/* Fold-ud med underkategorier (_category-grid.tsx): panelet ligger i fuld bredde under den åbne knaps række */
+.ls-catbtn--expand { gap: 10px; }
+.ls-catbtn-caret {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform .15s ease;
+}
+.ls-catbtn[aria-expanded="true"] .ls-catbtn-caret { transform: translateY(2px) rotate(-135deg); }
+.ls-catpanel {
+  grid-column: 1 / -1;
+  position: relative;
+  background: var(--kmb-mist);
+  border-top: 2px solid var(--kmb-navy);
+  padding: 24px 28px 20px;
+  margin-top: 4px;
+  animation: ls-catpanel-in .18s ease-out;
+}
+/* Pil op mod den åbne knap */
+.ls-catpanel::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  left: var(--arrow-x, 50%);
+  margin-left: -9px;
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-bottom: 8px solid var(--kmb-navy);
+}
+@keyframes ls-catpanel-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ls-catpanel { animation: none; }
+  .ls-catbtn-caret { transition: none; }
+}
+.ls-catpanel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  columns: 4 200px;
+  column-gap: 32px;
+}
+.ls-catpanel-list li {
+  break-inside: avoid;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ls-catpanel-list a {
+  color: var(--ink);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  text-decoration: none;
+}
+.ls-catpanel-list a:hover,
+.ls-catpanel-list a:focus-visible { text-decoration: underline; }
+.ls-catpanel-count { color: var(--ink-3); font-size: var(--fs-small); flex: none; }
+.ls-catpanel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 20px;
+}
+.ls-catpanel-close {
+  background: none;
+  border: 0;
+  padding: 8px 0;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  .ls-catpanel { padding: 16px 16px 14px; }
+  .ls-catpanel-list { columns: 1; }
+  .ls-catpanel-foot .ls-btn { flex: 1; }
+}
+
 /* ── PRODUCT GRID ────────────────────────────────────────────── */
 .ls-prodgrid {
   display: grid;

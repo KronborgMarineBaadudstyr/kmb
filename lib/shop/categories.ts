@@ -69,6 +69,17 @@ export const getCategoryTree = cache(async (): Promise<ShopCategory[]> => {
   })
 })
 
+// Kategoriknapper med fold-ud (_category-grid.tsx): kun underkategorier med varer. query = fx "?baad=sejlbaad"
+export type GridSub = { name: string; href: string; count: number }
+export type GridCategory = { name: string; href: string; subs: GridSub[] }
+export function gridCategories(cats: Pick<ShopCategory, 'name' | 'slug' | 'subcategories'>[], query = ''): GridCategory[] {
+  return cats.map(c => ({
+    name: c.name,
+    href: `/kategorier/${c.slug}${query}`,
+    subs: c.subcategories.filter(s => s.count > 0).map(s => ({ name: s.name, href: `/kategorier/${c.slug}/${s.slug}${query}`, count: s.count })),
+  }))
+}
+
 // Kategori (og evt. underkategori) ud fra URL'ens slugs
 export function findInTree(tree: ShopCategory[], slug: string, subSlug?: string) {
   const category = tree.find(c => c.slug === slug) ?? null
