@@ -7,6 +7,7 @@ import { getCategoryTree, gridCategories } from '@/lib/shop/categories'
 import { pickFrontpageBanner, KIND_LABEL, type Banner } from '@/lib/shop/banners'
 import { CategoryGrid } from './_category-grid'
 import { getBoatImages } from '@/lib/shop/boat-settings'
+import { siteGateEnabled } from '@/lib/site-gate'
 
 const TOP_CATEGORIES = 8   // kategoriknapper under "Hvilken båd har du?" (flest varer først)
 
@@ -58,20 +59,18 @@ async function getHomeData() {
 
 export default async function HomePage() {
   const { boats, newest, priced, total, topCategories, banner } = await getHomeData()
+  const showDummy = !banner && siteGateEnabled()
 
   return (
     <>
       {/* Hero */}
-      <div className={`ls-hero${banner ? ' ls-hero--split' : ''}`}>
+      <div className={`ls-hero${banner || showDummy ? ' ls-hero--split' : ''}`}>
         {/* Dekorativ geometri */}
         <div className="ls-hero-deco" aria-hidden="true">
           <div className="ls-hero-deco-circle ls-hero-deco-circle--1" />
           <div className="ls-hero-deco-circle ls-hero-deco-circle--2" />
           <div className="ls-hero-deco-stripe" />
         </div>
-
-        {/* Kampagne-banner (venstre side) — én ad gangen, ny ved hver visning (Tilbud & kampagner → "Vis på forsiden") */}
-        {banner && <HeroBanner banner={banner} />}
 
         <div className="ls-hero-content">
           <div className="ls-hero-kicker">
@@ -93,6 +92,10 @@ export default async function HomePage() {
             <span>✓ 14 dages fortrydelsesret</span>
           </div>
         </div>
+
+        {/* Kampagne-banner til højre — én ad gangen, ny ved hver visning (Tilbud & kampagner → "Vis på forsiden").
+            Før lancering (kodeord på shoppen) vises et eksempel, når ingen kampagne er sat på forsiden */}
+        {banner ? <HeroBanner banner={banner} /> : showDummy && <DummyBanner />}
       </div>
 
       {/* Vælg bådtype — derunder kategorierne */}
@@ -155,6 +158,20 @@ export default async function HomePage() {
 }
 
 const endDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('da-DK', { day: 'numeric', month: 'long' })
+
+// Eksempel til at se layoutet før lancering — forsvinder af sig selv, når kodeordet slås fra (lib/site-gate.ts)
+function DummyBanner() {
+  return (
+    <div className="ls-hero-banner ls-hero-banner--dummy" aria-label="Eksempel på kampagne-banner">
+      <span className="ls-hero-banner-tag">Eksempel</span>
+      <div className="ls-hero-kicker"><span className="ls-hero-kicker-dot" />Tilbud</div>
+      <h2>Forårsklargøring</h2>
+      <p>Bundmaling, polish og pleje til sæsonstart — sæt en kampagne på forsiden under Tilbud &amp; kampagner.</p>
+      <div className="ls-hero-banner-end">Tilbud t.o.m. 30. april</div>
+      <span className="ls-btn-primary">Se kampagnen</span>
+    </div>
+  )
+}
 
 function HeroBanner({ banner }: { banner: Banner }) {
   return (

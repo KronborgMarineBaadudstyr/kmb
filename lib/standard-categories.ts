@@ -208,7 +208,7 @@ export const CATEGORIES: CategoryDef[] = [
   // 10 ────────────────────────────────────────────────────────────────────────
   {
     name: 'Motor & Olie',
-    defaultBoatTypes: ['motorbåd'],
+    defaultBoatTypes: ['sejlbåd', 'motorbåd'],   // også sejlbåde (migration 082)
     patterns: [/\b(motorolie|gear.*olie|2.?takt|4.?takt|impeller|zinkanode|brændstoftank|benzintank|dieseltank|brændstofslange|brændstoffilter|motorfilter|udenbords.*del|indbords.*del|reservedel.*motor|el.?motor.*båd|motorbeslag|bovtruster|hæktruster|propel(?:aksel|ring|nav|hub)?|gearkasse|styresystem|ror(?:aksel|beslag|pinne)?|rat\b(?!.*grill)|brændstofsystem|motor(?:køler|ventil|pakning))\b/i],
     subcategories: [
       { name: 'Olieprodukter',                patterns: [/olie|fedt\b/i] },
