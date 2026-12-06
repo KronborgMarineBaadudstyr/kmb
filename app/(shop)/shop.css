@@ -468,7 +468,7 @@
 }
 
 
-/* Med kampagne-banner: banneret til venstre, velkomsten til højre (mobil: banneret øverst) */
+/* Med kampagne-banner: velkomsten til venstre, banneret til højre (mobil: banneret under teksten) */
 .ls-hero--split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -516,6 +516,18 @@
   letter-spacing: .04em;
   color: rgba(255,255,255,.8);
   margin-bottom: 18px;
+}
+.ls-hero-banner--dummy { border-style: dashed; }
+.ls-hero-banner > .ls-hero-banner-tag {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255,255,255,.6);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
 }
 .ls-hero-banner:hover .ls-btn-primary { background: var(--kmb-white); color: var(--kmb-navy); }
 @media (max-width: 900px) {
