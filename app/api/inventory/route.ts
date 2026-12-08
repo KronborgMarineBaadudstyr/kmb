@@ -53,7 +53,7 @@ export async function GET(request: Request) {
   const { data: products, error, count } = await q
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  // Eget lager pr. butik (migration 083) — tomt før migrationen
+  // Eget lager pr. butik (migration 090) — tomt før migrationen
   const stores  = await getStores()
   const byStore = stores.length ? await stockByStore((products ?? []).map(p => p.id)) : new Map()
 

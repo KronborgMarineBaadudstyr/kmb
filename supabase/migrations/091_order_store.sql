@@ -1,4 +1,4 @@
--- Migration 084: Ordrer tilhører en butik + lagertræk pr. butik
+-- Migration 091: Ordrer tilhører en butik + lagertræk pr. butik
 --
 -- orders.store_id    : butikken der ejer ordren (pakker/sender eller udleverer). Alle eksisterende
 --                      ordrer (webshop, gamle ordrer, kassesalg) → hovedlageret (Kronborg).
@@ -10,7 +10,7 @@
 -- order_stock_apply() reserverer/trækker/frigiver nu i store_stock for ordrens butik.
 -- Hver linje husker butikken den reserverede i (line_items[].reserved_store_id), så træk og
 -- frigivelse rammer samme butik, selv hvis ordren senere flyttes. Totalerne på produkter/varianter
--- følger med via triggerne fra migration 083.
+-- følger med via triggerne fra migration 090.
 
 ALTER TABLE orders
   ADD COLUMN IF NOT EXISTS store_id                  uuid REFERENCES stores(id) ON DELETE RESTRICT,

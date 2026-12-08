@@ -123,8 +123,9 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 - `080_frontpage_banners.sql` — `campaigns.show_on_frontpage` + `banner_image_url` + `banner_text` (kampagne-banner på forsiden) ✅ kørt
 - `081_stock_requests.sql` — `stock_requests` (lagerbestillinger: admin bestiller varer hjem til eget lager — open/ordered/received/cancelled, `ordered` = bestillingsposten) ✅ kørt
 - `082_motor_olie_sejlbaad.sql` — "Motor & Olie" også under Sejlbåd (`boat_types` begge) + varer i kategorien med `boat_type` kun motorbåd får begge (trin 2 kan springes over)
-- `083_stores.sql` — `stores` (fysiske butikker, ét hovedlager `is_main` = Kronborg), `store_stock` (lager pr. butik; nuværende eget lager flyttes til Kronborg), `store_stock_adjust()`, `store_id` på `stock_adjustments`/`stock_requests`, `shop_users.primary_store_id`. Triggere holder `own_stock_*` som totaler
-- `084_order_store.sql` — `orders.store_id` (alle eksisterende → Kronborg; nye uden butik → hovedlageret via trigger), `fulfillment`, `commission_pct/_fixed/_amount`, `routing`; `order_stock_apply()` pr. butik (`line_items[].reserved_store_id`)
+- `083`–`089` er reserveret til leverandør-importørerne (branch sleepy-hopper)
+- `090_stores.sql` — `stores` (fysiske butikker, ét hovedlager `is_main` = Kronborg), `store_stock` (lager pr. butik; nuværende eget lager flyttes til Kronborg), `store_stock_adjust()`, `store_id` på `stock_adjustments`/`stock_requests`, `shop_users.primary_store_id`. Triggere holder `own_stock_*` som totaler
+- `091_order_store.sql` — `orders.store_id` (alle eksisterende → Kronborg; nye uden butik → hovedlageret via trigger), `fulfillment`, `commission_pct/_fixed/_amount`, `routing`; `order_stock_apply()` pr. butik (`line_items[].reserved_store_id`)
 
 ## Cron Jobs (vercel.json — tider i UTC; dansk tid = +1 om vinteren, +2 om sommeren)
 | Endpoint | UTC | Beskrivelse |
@@ -154,7 +155,7 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 
 **Automatiske kørsler virker kun med `CRON_SECRET` sat i Vercel (Production) + redeploy** — ellers afviser cron-ruterne Vercels kald med 401. Leverandører viser en rød advarsel, når den mangler (`GET /api/admin/cron`), og knapperne kalder cron-ruterne via `POST /api/admin/cron`
 
-## Butikker (multi-store, `/admin/butikker`, kun ejere — migration 083/084, `lib/stores.ts`)
+## Butikker (multi-store, `/admin/butikker`, kun ejere — migration 090/091, `lib/stores.ts`)
 - **Hovedlager** (`stores.is_main`, præcis én) = LoveSailing.dk's eget lager — ordrer går dertil, når ingen lokal butik dækker kunden. Første butik: Kronborg Marine Bådudstyr. Kan flyttes ("Gør til hovedlager")
 - **Lager pr. butik** i `store_stock` (`variant_id` NULL = produktet). `products`/`product_variants.own_stock_quantity/_reserved` er **totaler** over alle butikker, holdt af triggere: ændres `store_stock`, genberegnes totalerne; skriver gammel kode direkte i totalerne, lægges **forskellen** på hovedlageret (og totalen sættes = summen). Ny kode skal skrive pr. butik: `adjustStoreStock()` (RPC `store_stock_adjust`, logger i `stock_adjustments` med `store_id`; falder tilbage til totalerne uden migrationen). Bruges af Lagerbeholdning (butiksvælger), modtagelse af lagerbestillinger (`stock_requests.store_id`) og returlager ved refusion (ordrens butik). Produktredigeringens lagerfelter skriver stadig totalen (= hovedlageret)
 - **Ordrer** har `store_id` (ejer ordren — pakker/sender eller udleverer), `fulfillment` 'ship'/'pickup', LoveSailings andel fastfryst (`commission_*`, ekskl. moms) og `routing` (begrundelse). `order_stock_apply()` reserverer i ordrens butik og husker butikken pr. linje

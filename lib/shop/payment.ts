@@ -229,7 +229,7 @@ export async function refundOrderPayment(orderId: string, actor: string, req: Re
   })
 
   if (req.restock) {
-    // Tilbage på den butik, der ejer ordren (før migration 084 → hovedlageret)
+    // Tilbage på den butik, der ejer ordren (før migration 091 → hovedlageret)
     const { data: so } = await supabase.from('orders').select('store_id').eq('id', o.id).maybeSingle()
     const storeId = (so as { store_id?: string | null } | null)?.store_id ?? null
     for (const p of picked) {

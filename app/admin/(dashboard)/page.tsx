@@ -109,7 +109,7 @@ const ROADMAP: RoadmapItem[] = [
   {
     title: 'Flere butikker — routing, butiksadmins og afregning',
     why: 'Kunden får automatisk nærmeste butik med varerne; butikkerne ser kun egne ordrer og lager; LoveSailings andel afregnes månedligt.',
-    parts: ['Butikker og lager pr. butik (bygget — kør migration 083/084)', 'Routing i kassen ud fra postnr./placering', 'Butiksadmins + månedlig afregning', 'Senere: kampagner pr. butik'],
+    parts: ['Butikker og lager pr. butik (bygget — kør migration 090/091)', 'Routing i kassen ud fra postnr./placering', 'Butiksadmins + månedlig afregning', 'Senere: kampagner pr. butik'],
   },
   {
     title: 'Kampagnekataloger som PDF',
