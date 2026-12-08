@@ -16,6 +16,13 @@ import { createServiceClient } from '@/lib/supabase/server'
 
 export type RunSource = 'manual' | 'cron'
 export type RunKind   = 'products' | 'stock'
+// Hvem startede en del: Vercels natlige kald, forrige del (kæden), natlig opsamling (continue-imports), admin-knap, "Fortsæt herfra"
+export type StartedBy = 'cron' | 'chain' | 'pickup' | 'manual' | 'resume'
+export const STARTED_BY: readonly StartedBy[] = ['cron', 'chain', 'pickup', 'manual', 'resume']
+
+// Én del af en kørsel — gemmes i cursoren og sammendraget, så Leverandører kan vise hvornår hver del kørte, og hvem
+// der startede den (fx om næste del kom med det samme fra kæden eller først fra den natlige opsamling)
+export type PartLog = { n: number; start: string; end: string; by?: StartedBy; items: number; stage: string }
 
 type ProgressLike = {
   stage: string
@@ -46,6 +53,7 @@ export type ImportRunSummary = {
   test?:     boolean
   chunks?:   number          // antal dele kørslen er delt op i
   timing?:   PartTiming      // seneste del: hvor tiden gik (vises på Leverandører)
+  parts?:    PartLog[]       // alle dele i kørslen (de seneste 20)
 }
 
 // Tid pr. fase i én kørsel/del: hente og læse leverandørens fil, forberede (slå eksisterende op) og selve varerne
@@ -60,10 +68,12 @@ export type ImportCursor = {
   updated:    number
   staged:     number
   skipped:    number
+  unchanged?: number         // uændrede varer (kun "sidst set" opdateret) — lib/importers/batch-writer.ts
   errors:     number
   error_log:  string[]
   started_at: string         // sættes af trackImport
   chunk:      number         // antal færdige dele — sættes af trackImport
+  parts?:     PartLog[]      // de færdige dele — sættes af trackImport
 }
 
 export type RunContext = {
@@ -241,15 +251,17 @@ export async function trackImport<P extends ProgressLike>(
     supplier: string; source: RunSource; kind: RunKind
     resumable?: boolean     // importøren understøtter opdeling (RunContext)
     resume?: boolean        // fortsæt en opdelt kørsel i stedet for at starte forfra
+    startedBy?: StartedBy
   },
   run: (onProgress: (p: P) => void, ctx: RunContext) => Promise<void>,
   forward: (p: P) => void = () => {},
-): Promise<void> {
+): Promise<{ chunk: number; startedAt: string; partStartedAt: string } | null> {
   const { data: sup } = await createServiceClient().from('suppliers').select('id, sync_state').eq('name', opts.supplier).maybeSingle()
   const supplierId = sup?.id as string | undefined
   if (!supplierId) {
     console.error(`[import-run] leverandør "${opts.supplier}" ikke fundet — kørslen registreres ikke`)
-    return run(forward, NO_CHUNKING)
+    await run(forward, NO_CHUNKING)
+    return null
   }
 
   const cursorKey = `${opts.kind}_cursor`
@@ -259,7 +271,7 @@ export async function trackImport<P extends ProgressLike>(
   if (opts.resume && !resume) {
     // Intet at fortsætte (fx allerede færdig eller startet forfra) — rør ikke ved sammendraget
     forward({ stage: 'error', message: 'Der er ingen afbrudt kørsel at fortsætte', total: 0, processed: 0, matched: 0, updated: 0, staged: 0, skipped: 0, errors: 0 } as P)
-    return
+    return null
   }
 
   const now       = new Date().toISOString()
@@ -275,7 +287,7 @@ export async function trackImport<P extends ProgressLike>(
   const heartbeat = () => {
     const p = last as P | null
     return {
-      started_at: startedAt, part_started_at: now, at: new Date().toISOString(), chunk, source: opts.source,
+      started_at: startedAt, part_started_at: now, at: new Date().toISOString(), chunk, source: opts.source, by: opts.startedBy ?? null,
       stage: p?.stage ?? 'starting', message: p?.message ?? '', processed: p?.processed ?? 0, total: p?.total ?? 0,
       matched: p?.matched ?? 0, updated: p?.updated ?? 0, staged: p?.staged ?? 0, errors: p?.errors ?? 0,
     }
@@ -313,6 +325,11 @@ export async function trackImport<P extends ProgressLike>(
     else forward(p)
   }
 
+  const partsSoFar = (p: ProgressLike | null, stage: string): PartLog[] => [
+    ...(resume?.parts ?? []),
+    { n: chunk, start: now, end: new Date().toISOString(), ...(opts.startedBy ? { by: opts.startedBy } : {}), items: timing(p).items, stage },
+  ].slice(-20)
+
   const save = (stage: ImportRunSummary['stage'], p: ProgressLike | null, extra: Record<string, unknown>, message?: string) => {
     const summary: ImportRunSummary = {
       stage,
@@ -328,7 +345,7 @@ export async function trackImport<P extends ProgressLike>(
       source: opts.source,
       kind:   opts.kind,
       timing: timing(p),
-      ...(chunk > 1 || stage === 'partial' ? { chunks: chunk } : {}),
+      ...(chunk > 1 || stage === 'partial' ? { chunks: chunk, parts: partsSoFar(p, stage) } : {}),
     }
     // Seneste kørsel uanset type + seneste pr. type (så en lagersync ikke skjuler produktimportens resultat)
     return mergeSyncState(supplierId, { last_import_summary: summary, [`last_${opts.kind}_summary`]: summary, [hbKey]: null, ...extra })
@@ -346,10 +363,11 @@ export async function trackImport<P extends ProgressLike>(
 
   const end = terminal as P | null
   if (end?.stage === 'partial' && end.cursor) {
-    const cursor: ImportCursor = { ...end.cursor, error_log: end.cursor.error_log.slice(0, 500), started_at: startedAt, chunk }
+    const cursor: ImportCursor = { ...end.cursor, error_log: end.cursor.error_log.slice(0, 500), started_at: startedAt, chunk, parts: partsSoFar(end, 'partial') }
     await save('partial', end, { [cursorKey]: cursor })
   } else {
     await save(end?.stage === 'error' ? 'error' : 'done', end ?? last, { [cursorKey]: null })
   }
   if (end) forward(end)
+  return { chunk, startedAt, partStartedAt: now }
 }

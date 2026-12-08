@@ -1,5 +1,6 @@
 import { adjustStoreStock } from '@/lib/stores'
 import { createServiceClient } from '@/lib/supabase/server'
+import { describeAvailability, type Availability } from '@/lib/supplier-availability'
 
 // Indkøbsliste: varer på åbne ordrer, der ikke kunne reserveres på eget lager,
 // samlet pr. vare og fordelt på leverandør.
@@ -13,6 +14,9 @@ import { createServiceClient } from '@/lib/supabase/server'
 // Bestilt: "Markér som bestilt" skriver en post i line_items[].ordered på hver berørt ordrelinje
 // (reference, antal, leverandør, tidspunkt, admin). Det bestilte trækkes fra det manglende antal.
 // order_stock_apply bevarer øvrige felter på linjerne, så reservation og bestilling lever side om side.
+//
+// Tilgængelighed (lib/supplier-availability.ts): restordrer og forventet hjemkomst hos den valgte leverandør vises ved
+// varen, og kan en anden aktiv leverandør levere fra lager, nævnes den (valget ændres ikke af sig selv).
 //
 // Lagerbestillinger (stock_requests, migration 081): admin bestiller varer hjem til eget lager. De lægges sammen med
 // kundeordrernes varer (samme vare = samme linje), markeres som bestilt på samme måde (status 'ordered') og
@@ -34,6 +38,8 @@ export type PurchaseLine = {
   moq:            number
   reason:         'preferred' | 'cheapest' | 'only' | null
   sources:        { order_id: string; order_number: string | null; index: number; product_id: string; missing: number }[]
+  availability:   Availability | null              // restordre / forventet hjemkomst hos den valgte leverandør
+  alternatives:   { supplier_name: string; stock: number; purchase_price: number | null }[]   // andre leverandører, der har nok på lager
   stock_qty:      number          // heraf til eget lager (lagerbestillinger)
   stock_sources:  { request_id: string; qty: number; note: string | null; by: string | null }[]
 }
@@ -85,6 +91,7 @@ export const orderedQty = (l: { ordered?: OrderedEntry[] }) =>
 type PS    = {
   id: string; product_id: string; variant_id: string | null; priority: number; is_active: boolean; item_status: string
   supplier_sku: string; purchase_price: number | null; supplier_stock_quantity: number; moq: number
+  in_stock_expected_date: string | null; backorder: string | null
   suppliers: { id: string; name: string; contact_email: string | null } | null
 }
 
@@ -217,11 +224,12 @@ export async function buildPurchaseList(): Promise<{ groups: PurchaseGroup[]; er
   const psRows: PS[] = []
   for (const ids of chunks(psProductIds)) {
     const { data } = await supabase.from('product_suppliers')
-      .select('id, product_id, variant_id, priority, is_active, item_status, supplier_sku, purchase_price, supplier_stock_quantity, moq, suppliers ( id, name, contact_email )')
+      .select('id, product_id, variant_id, priority, is_active, item_status, supplier_sku, purchase_price, supplier_stock_quantity, moq, in_stock_expected_date, backorder:extra_data->>backorder_qty, suppliers ( id, name, contact_email )')
       .in('product_id', ids)
     psRows.push(...((data ?? []) as unknown as PS[]))
   }
 
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Copenhagen' })
   const groups = new Map<string, PurchaseGroup>()
   for (const [key, n] of need) {
     let cands = n.variant_id ? psRows.filter(r => r.variant_id === n.variant_id) : []
@@ -236,11 +244,24 @@ export async function buildPurchaseList(): Promise<{ groups: PurchaseGroup[]; er
     const pick = choose(cands, n.missing)
     const ps   = pick?.ps ?? null
     const moq  = ps?.moq && ps.moq > 1 ? ps.moq : 1
+    const qty  = Math.max(n.missing, moq)
+    const availability = ps ? describeAvailability({
+      stock: ps.supplier_stock_quantity, backorder: Number(ps.backorder) > 0 ? Math.round(Number(ps.backorder)) : null,
+      expected: ps.in_stock_expected_date, need: qty, today,
+    }) : null
+    // Kan den valgte ikke levere fra lager, så nævn andre aktive leverandører, der kan
+    const alternatives = availability && availability.level !== 'ok' && availability.level !== 'unknown'
+      ? cands.filter(c => c !== ps && c.suppliers && c.is_active && c.item_status !== 'discontinued'
+            && c.supplier_stock_quantity >= n.missing && c.suppliers.id !== ps!.suppliers?.id)
+          .sort((a, b) => (a.purchase_price ?? Infinity) - (b.purchase_price ?? Infinity))
+          .map(c => ({ supplier_name: c.suppliers!.name, stock: c.supplier_stock_quantity, purchase_price: c.purchase_price }))
+      : []
     const line: PurchaseLine = {
       key, product_id: n.product_id, variant_id: n.variant_id, name: n.name, sku: n.sku, ean,
-      missing: n.missing, order_qty: Math.max(n.missing, moq), orders: [...n.orders].sort(),
+      missing: n.missing, order_qty: qty, orders: [...n.orders].sort(),
       supplier_sku: ps?.supplier_sku ?? null, purchase_price: ps?.purchase_price ?? null,
       supplier_stock: ps ? ps.supplier_stock_quantity : null, moq, reason: pick?.reason ?? null,
+      availability, alternatives,
       sources: n.sources,
       stock_qty: n.stock.reduce((a, x) => a + x.qty, 0), stock_sources: n.stock,
     }

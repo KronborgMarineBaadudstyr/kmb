@@ -7,7 +7,7 @@ import { HelpBox } from '../_help'
 
 export const dynamic = 'force-dynamic'
 
-// Fysiske butikker (migration 082). Kun ejere opretter og ændrer.
+// Fysiske butikker (migration 083). Kun ejere opretter og ændrer.
 // Hovedlageret er LoveSailing.dk's eget lager — ordrer går dertil, når ingen lokal butik dækker kunden.
 
 async function requireOwner() {
@@ -228,7 +228,7 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
 
       {!stores.length && (
         <p className="my-4 text-sm rounded-lg px-4 py-2 border bg-amber-50 border-amber-200 text-amber-800">
-          Kør migration 082 og 083 i Supabase for at bruge butikker.
+          Kør migration 083 og 084 i Supabase for at bruge butikker.
         </p>
       )}
 

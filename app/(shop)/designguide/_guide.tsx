@@ -1,4 +1,5 @@
 import { ProductCard } from '../_product-card'
+import { CategoryGrid } from '../_category-grid'
 
 // Levende designguide (Kronborg Marine designguide v5) — viser tokens og shoppens rigtige komponenter.
 // Bruges af /designguide (kun admins). Spec: docs/designguide.md. Ret tokens i app/(shop)/shop.css, ikke her.
@@ -99,6 +100,15 @@ export function DesignGuide() {
           <span style={{ fontSize: 'var(--fs-small)', opacity: .8 }}>På navy sektion: hvid kant og tekst — hover: hvid baggrund.</span>
         </div>
       </section>
+
+      <h2 style={{ margin: '56px 0 20px' }}>Kategoriknapper</h2>
+      <CategoryGrid categories={[
+        { name: 'Fortøjning & ankring', href: '#', subs: [{ name: 'Fendere', href: '#', count: 84 }, { name: 'Fortøjningstov', href: '#', count: 61 }, { name: 'Ankre', href: '#', count: 23 }] },
+        { name: 'Sikkerhed', href: '#', subs: [{ name: 'Redningsveste', href: '#', count: 42 }, { name: 'Nødraketter', href: '#', count: 9 }] },
+        { name: 'Elektronik', href: '#', subs: [{ name: 'Plottere', href: '#', count: 12 }, { name: 'VHF', href: '#', count: 17 }] },
+        { name: 'Komfort ombord', href: '#', subs: [] },
+      ]} />
+      <p style={label}>Knapper med navnet (<code>ls-catbtn</code>). Har kategorien underkategorier, viser en pil det, og et klik folder dem ud i et mist-panel under rækken (<code>_category-grid.tsx</code>) — rækkerne nedenunder skubbes ned. Esc eller “Luk” lukker. Uden underkategorier: almindeligt link.</p>
 
       <h2 style={{ margin: '56px 0 20px' }}>Sektioner</h2>
       <section className="ls-section ls-section--mist" style={{ paddingBlock: 32 }}>

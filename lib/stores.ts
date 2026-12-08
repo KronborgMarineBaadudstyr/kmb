@@ -1,6 +1,6 @@
 import { createServiceClient } from '@/lib/supabase/server'
 
-// Fysiske butikker (migration 082). Præcis én er hovedlager (is_main) — LoveSailing.dk's eget lager.
+// Fysiske butikker (migration 083). Præcis én er hovedlager (is_main) — LoveSailing.dk's eget lager.
 // Lager pr. butik ligger i store_stock; products/product_variants.own_stock_* er totaler over alle
 // butikker (holdes af triggere). Skriv lager pr. butik med adjustStoreStock().
 
@@ -32,7 +32,7 @@ export type Store = {
 
 export type StockField = 'own_stock_quantity' | 'own_stock_reserved'
 
-/** Alle butikker, hovedlageret først. Tom liste hvis migration 082 ikke er kørt. */
+/** Alle butikker, hovedlageret først. Tom liste hvis migration 083 ikke er kørt. */
 export async function getStores(opts: { activeOnly?: boolean } = {}): Promise<Store[]> {
   let q = createServiceClient().from('stores').select('*')
     .order('is_main', { ascending: false }).order('sort_order').order('name')
@@ -51,7 +51,7 @@ export async function getMainStoreId(): Promise<string | null> {
 /**
  * Læg delta på en butiks beholdning eller reservation (aldrig under 0) og log det.
  * storeId null → hovedlageret. Returnerer den nye værdi i butikken.
- * Uden migration 082 skrives i produktets/variantens totaler som før.
+ * Uden migration 083 skrives i produktets/variantens totaler som før.
  */
 export async function adjustStoreStock(a: {
   storeId: string | null
@@ -76,7 +76,7 @@ export async function adjustStoreStock(a: {
     if (error.code !== 'PGRST202' && error.code !== '42883') return { error: error.message }
   }
 
-  // Fallback: før migration 082
+  // Fallback: før migration 083
   const table = a.variantId ? 'product_variants' : 'products'
   const id = a.variantId ?? a.productId
   const { data: row } = await supabase.from(table).select(field).eq('id', id).maybeSingle()

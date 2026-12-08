@@ -65,14 +65,12 @@ export type Product = {
   specifications: Record<string, unknown> | null
   video_url: string | null
   bestillingsnummer: string | null
-  pos_product_id: string | null
   meta_title: string | null
   meta_description: string | null
   status: string
   hide_when_out_of_stock: boolean
   created_at: string
   updated_at: string
-  last_synced_pos_at: string | null
   original_number: string | null
   original_number_source: string | null
   variant_of_product_id: string | null
@@ -1246,13 +1244,16 @@ export function ProductDetail({
                 } />
                 <Field label="Opdateret"        value={new Date(s.updated_at).toLocaleString('da-DK')} />
               </dl>
-              {s.extra_data && Object.keys(s.extra_data).length > 0 && (
+              {(() => {
+                // import_hash er importens interne fingeraftryk (lib/importers/batch-writer.ts) — ikke leverandørdata
+                const extra = Object.entries(s.extra_data ?? {}).filter(([k]) => k !== 'import_hash')
+                return extra.length > 0 && (
                 <details className="mt-3">
                   <summary className="text-xs text-gray-400 cursor-pointer hover:text-gray-600 select-none">
-                    Ekstra data ({Object.keys(s.extra_data).length} felter)
+                    Ekstra data ({extra.length} felter)
                   </summary>
                   <div className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 bg-gray-50 rounded-lg p-3">
-                    {Object.entries(s.extra_data).map(([k, val]) => (
+                    {extra.map(([k, val]) => (
                       <div key={k} className="flex gap-2">
                         <dt className="text-xs text-gray-400 shrink-0 w-24 truncate" title={k}>{k}</dt>
                         <dd className="text-xs text-gray-700 truncate">{String(val)}</dd>
@@ -1260,7 +1261,8 @@ export function ProductDetail({
                     ))}
                   </div>
                 </details>
-              )}
+                )
+              })()}
             </div>
           ))}
         </div>
@@ -1496,12 +1498,6 @@ export function ProductDetail({
             onSave={v => patchField({ meta_description: v }, 'meta_description')} saving={saving.has('meta_description')} />
         </dl>
       </Section>
-      <Section title="POS (admind)">
-        <dl>
-          <Field label="POS produkt-ID" value={product.pos_product_id} mono />
-          <Field label="Sidst synkret"  value={product.last_synced_pos_at ? new Date(product.last_synced_pos_at).toLocaleString('da-DK') : null} />
-        </dl>
-      </Section>
       <Section title="Registrering">
         <dl>
           <Field label="Produkt-ID" value={product.id} mono />
@@ -1619,12 +1615,6 @@ export function ProductDetail({
                   onSave={v => patchField({ meta_title: v }, 'meta_title')} saving={saving.has('meta_title')} />
                 <InlineField label="Meta-beskrivelse" value={product.meta_description} multiline
                   onSave={v => patchField({ meta_description: v }, 'meta_description')} saving={saving.has('meta_description')} />
-              </dl>
-            </Section>
-            <Section title="POS (admind)">
-              <dl>
-                <Field label="POS produkt-ID" value={product.pos_product_id} mono />
-                <Field label="Sidst synkret"  value={product.last_synced_pos_at ? new Date(product.last_synced_pos_at).toLocaleString('da-DK') : null} />
               </dl>
             </Section>
             <Section title="Registrering">

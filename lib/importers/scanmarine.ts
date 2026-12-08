@@ -1,8 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/server'
 import { flagRecentlyImportedForReview } from '@/lib/review-checker'
-import { syncImagesToProduct } from './image-sync'
-import { enrichMatchedProduct } from './product-enrichment'
-import { batchEanLookup, type EanMatch } from './ean-lookup'
+import { batchEanLookup } from './ean-lookup'
+import { loadImportState, writeBatch, type WriteItem } from './batch-writer'
 import { mergeSyncState } from '@/lib/import-run'
 
 const API_URL = 'https://scanmarine.dk/api/produkter'
@@ -193,41 +192,12 @@ export async function importScanmarine(
     message: `${total.toLocaleString('da-DK')} produkter fundet — starter matching...`,
   })
 
-  // Hent eksisterende product_suppliers for Scanmarine
-  const existingSpRows: { id: string; supplier_sku: string; product_id: string; priority: number }[] = []
-  for (let p = 0; ; p++) {
-    const { data } = await supabase.from('product_suppliers')
-      .select('id, supplier_sku, product_id, priority')
-      .eq('supplier_id', SUPPLIER_ID)
-      .range(p * 1000, p * 1000 + 999)
-    if (!data || data.length === 0) break
-    existingSpRows.push(...data)
-    if (data.length < 1000) break
-  }
+  // Eksisterende rækker (leverandørvarer + Nye varer) med fingeraftryk
+  const state = await loadImportState(supabase, SUPPLIER_ID)
 
-  const existingBySku = Object.fromEntries(
-    existingSpRows.map(r => [r.supplier_sku, r])
-  )
-
-  // Hent eksisterende staging-rækker
-  const existingStagingRows: { id: string; normalized_sku: string; status: string }[] = []
-  for (let p = 0; ; p++) {
-    const { data } = await supabase.from('supplier_product_staging')
-      .select('id, normalized_sku, status')
-      .eq('supplier_id', SUPPLIER_ID)
-      .range(p * 1000, p * 1000 + 999)
-    if (!data || data.length === 0) break
-    existingStagingRows.push(...data)
-    if (data.length < 1000) break
-  }
-
-  const existingStaging = Object.fromEntries(
-    existingStagingRows.map(r => [r.normalized_sku, r])
-  )
-
-  const BATCH = 100
+  const BATCH = 200
   const importStart = new Date()
-  let processed = 0, matched = 0, staged = 0, updated = 0, errors = 0
+  let processed = 0, matched = 0, staged = 0, updated = 0, errors = 0, unchanged = 0
   const errorLog: string[] = []
 
   for (let i = 0; i < products.length; i += BATCH) {
@@ -237,158 +207,81 @@ export async function importScanmarine(
     const eans = batch.map(p => p.ean_number).filter(Boolean)
     const productByEan = await batchEanLookup(supabase, eans, SUPPLIER_ID)
 
-    const ops: Promise<void>[] = []
-
-    for (const p of batch) {
+    const items: WriteItem[] = batch.map(p => {
       const ean    = p.ean_number || null
       const images = p.product_photo
         ? [{ url: p.product_photo, alt: p.product_name, is_primary: true }]
         : []
 
-      const supplierData = {
-        supplier_id:             SUPPLIER_ID,
-        supplier_sku:            p.product_number,
-        supplier_product_name:   p.product_name,
-        purchase_price:          null,                   // Scanmarine opgiver ikke indkøbspris
-        recommended_sales_price: p.product_price,
-        supplier_stock_quantity: p.stock,
-        supplier_stock_reserved: 0,
-        item_status:             p.stock > 0 ? 'active' : 'out_of_stock',
-        supplier_images:         images,
-        // Nye dedikerede kolonner
-        supplier_discount_pct:   p.product_discount ?? null,
-        extra_data: {
-          ean,
-          short_description: p.product_s_desc || null,
-          description:       p.product_desc   || null,
-          weight:            p.weight,
+      return {
+        sku:   p.product_number,
+        match: ean ? (productByEan[ean] ?? null) : null,
+        supplier: {
+          supplier_id:             SUPPLIER_ID,
+          supplier_sku:            p.product_number,
+          supplier_product_name:   p.product_name,
+          purchase_price:          null,                   // Scanmarine opgiver ikke indkøbspris
+          recommended_sales_price: p.product_price,
+          supplier_stock_quantity: p.stock,
+          supplier_stock_reserved: 0,
+          item_status:             p.stock > 0 ? 'active' : 'out_of_stock',
+          supplier_images:         images,
+          supplier_discount_pct:   p.product_discount ?? null,
+          extra_data: {
+            ean,
+            short_description: p.product_s_desc || null,
+            description:       p.product_desc   || null,
+            weight:            p.weight,
+          },
+          variant_id: null,
+          is_active:  true,
         },
-        variant_id: null,
-        is_active:  true,
-      }
-
-      const match = ean ? (productByEan[ean] ?? null) : null
-
-      processed++
-
-      if (match) {
-        const existing = existingBySku[p.product_number]
-
-        const enrichData = {
+        images,
+        enrich: {
           dimensions:   { weight: p.weight ?? null },
           descriptions: {
             description:       p.product_desc   || null,
             short_description: p.product_s_desc || null,
           },
-        }
-
-        if (existing) {
-          updated++
-          ops.push(Promise.resolve(
-            supabase.from('product_suppliers').update({ ...supplierData, priority: existing.priority }).eq('id', existing.id)
-          ).then(async ({ error }) => {
-            if (error) { const msg = `update ps sku=${p.product_number}: ${error.message}`; console.error('[scanmarine]', msg); errorLog.push(msg); errors++; updated--; return }
-            await Promise.all([
-              images.length > 0 ? syncImagesToProduct(match.productId, images, 'scanmarine', supabase) : Promise.resolve(),
-              enrichMatchedProduct(match.productId, enrichData, supabase),
-            ])
-            // Ryd op: marker staging-række som matched hvis den stadig afventer
-            const stagingRow = existingStaging[p.product_number]
-            if (stagingRow && ['pending_review', 'needs_review'].includes(stagingRow.status)) {
-              await supabase.from('supplier_product_staging')
-                .update({ status: 'matched', matched_product_id: match.productId, updated_at: new Date().toISOString() })
-                .eq('id', stagingRow.id)
-            }
-          }))
-        } else {
-          matched++
-          ops.push(Promise.resolve(
-            supabase.from('product_suppliers').insert({ ...supplierData, product_id: match.productId, variant_id: match.variantId, priority: 1 })
-          ).then(async ({ error }) => {
-            if (error) { const msg = `insert ps sku=${p.product_number}: ${error.message}`; console.error('[scanmarine]', msg); errorLog.push(msg); errors++; matched--; return }
-            await Promise.all([
-              images.length > 0 ? syncImagesToProduct(match.productId, images, 'scanmarine', supabase) : Promise.resolve(),
-              enrichMatchedProduct(match.productId, enrichData, supabase),
-            ])
-            // Ryd op: marker staging-række som matched hvis den stadig afventer
-            const stagingRow = existingStaging[p.product_number]
-            if (stagingRow && ['pending_review', 'needs_review'].includes(stagingRow.status)) {
-              await supabase.from('supplier_product_staging')
-                .update({ status: 'matched', matched_product_id: match.productId, updated_at: new Date().toISOString() })
-                .eq('id', stagingRow.id)
-            }
-          }))
-        }
-      } else {
-        // Ingen match → staging
-        const stagingRow = existingStaging[p.product_number]
-
-        const scanRawData = {
-          supplier_sku:            p.product_number,
-          supplier_product_name:   p.product_name,
-          purchase_price:          null,
-          recommended_sales_price: p.product_price,
-          supplier_stock_quantity: p.stock,
-          supplier_discount_pct:   p.product_discount ?? null,
-          supplier_images:         images,
-          short_description:       p.product_s_desc || null,
-          description:             p.product_desc   || null,
-          weight:                  p.weight,
-          ean,
-          ...(p.categories.length ? { categories: p.categories } : {}),
-        }
-
-        if (stagingRow && stagingRow.status !== 'pending_review') {
-          // Allerede behandlet — opdater kun rådata
-          ops.push(Promise.resolve(
-            supabase.from('supplier_product_staging')
-              .update({ raw_data: scanRawData, updated_at: new Date().toISOString() })
-              .eq('id', stagingRow.id)
-          ).then(({ error }) => { if (error) { const msg = `update staging sku=${p.product_number}: ${error.message}`; console.error('[scanmarine]', msg); errorLog.push(msg); errors++ } }))
-        } else {
-          const stagingUpsertRow = {
-            supplier_id:          SUPPLIER_ID,
-            raw_data:             scanRawData,
-            normalized_name:      p.product_name,
-            normalized_ean:       ean,
-            normalized_sku:       p.product_number,
-            normalized_unit:      null,
-            normalized_unit_size: null,
-            match_suggestions:    [],
-            status:               stagingRow ? stagingRow.status : 'pending_review',
-            updated_at:           new Date().toISOString(),
-          }
-
-          staged++
-          ops.push(Promise.resolve(
-            stagingRow
-              ? supabase.from('supplier_product_staging').update(stagingUpsertRow).eq('id', stagingRow.id)
-              : supabase.from('supplier_product_staging').insert(stagingUpsertRow)
-          ).then(({ error }) => { if (error) { const msg = `upsert staging sku=${p.product_number}: ${error.message}`; console.error('[scanmarine]', msg); errorLog.push(msg); errors++; staged-- } }))
-        }
+        },
+        staging: {
+          raw: {
+            supplier_sku:            p.product_number,
+            supplier_product_name:   p.product_name,
+            purchase_price:          null,
+            recommended_sales_price: p.product_price,
+            supplier_stock_quantity: p.stock,
+            supplier_discount_pct:   p.product_discount ?? null,
+            supplier_images:         images,
+            short_description:       p.product_s_desc || null,
+            description:             p.product_desc   || null,
+            weight:                  p.weight,
+            ean,
+            ...(p.categories.length ? { categories: p.categories } : {}),
+          },
+          name: p.product_name, ean,
+        },
       }
-    }
+    })
 
-    await Promise.all(ops)
+    const r = await writeBatch(supabase, state, items, { supplierId: SUPPLIER_ID, source: 'scanmarine' })
+    processed += batch.length
+    matched += r.matched; updated += r.updated; unchanged += r.unchanged; staged += r.staged; errors += r.errors
+    errorLog.push(...r.errorLog)
 
     onProgress({
       stage: 'importing', total, processed, matched, staged, updated, errors,
-      message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} — ${matched} matchet, ${updated} opdateret, ${staged} til gennemgang`,
+      message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} — ${matched} matchet, ${updated} opdateret (${unchanged} uændrede), ${staged} til gennemgang`,
     })
   }
-
   // Opdater last_synced_at + gem fejllog
-  const { data: supRow } = await supabase.from('suppliers').select('sync_state').eq('id', SUPPLIER_ID).single()
-  const existingState = (supRow?.sync_state ?? {}) as Record<string, unknown>
-  await supabase
-    .from('suppliers')
-    .update({ last_synced_at: new Date().toISOString(), sync_state: { ...existingState, last_import_errors: errorLog.slice(0, 500) } })
-    .eq('id', SUPPLIER_ID)
+  await supabase.from('suppliers').update({ last_synced_at: new Date().toISOString() }).eq('id', SUPPLIER_ID)
+  await mergeSyncState(SUPPLIER_ID, { last_import_errors: errorLog.slice(0, 500) })
 
   await flagRecentlyImportedForReview(SUPPLIER_ID, importStart, supabase)
 
   onProgress({
     stage: 'done', total, processed, matched, staged, updated, errors,
-    message: `Færdig! ${matched} matchet · ${updated} opdateret · ${staged} afventer gennemgang · ${errors} fejl`,
+    message: `Færdig! ${matched} matchet · ${updated} opdateret (${unchanged} uændrede) · ${staged} afventer gennemgang · ${errors} fejl`,
   })
 }

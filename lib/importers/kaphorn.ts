@@ -1,12 +1,13 @@
 import { createServiceClient } from '@/lib/supabase/server'
+import { parseSupplierDate } from '@/lib/supplier-availability'
 import { stockQty, mergeSyncState, remainingAfterCursor, batchClock, NO_CHUNKING, type ImportCursor, type RunContext } from '@/lib/import-run'
 import { XMLParser } from 'fast-xml-parser'
 import * as ftp from 'basic-ftp'
 import { Writable } from 'stream'
 import { flagRecentlyImportedForReview } from '@/lib/review-checker'
-import { syncImagesToProduct } from './image-sync'
-import { enrichMatchedProduct } from './product-enrichment'
-import { batchEanLookup, type EanMatch } from './ean-lookup'
+import { batchEanLookup } from './ean-lookup'
+import { loadImportState, writeBatch, type WriteItem } from './batch-writer'
+import { runPool } from './product-enrichment'
 
 const FILES = {
   products: '/productfeed.xml',
@@ -248,36 +249,15 @@ export async function importKapHorn(
       message: `${total.toLocaleString('da-DK')} produkter — starter matching...`,
     })
 
-    // Preload existing product_suppliers and staging rows
-    // Pagineret preload — undgår Supabase's 1000-rækkegrænse
-    const existingSpRows: { id: string; supplier_sku: string; product_id: string; priority: number; supplier_files: unknown }[] = []
-    for (let p = 0; ; p++) {
-      const { data } = await supabase.from('product_suppliers')
-        .select('id, supplier_sku, product_id, priority, supplier_files')
-        .eq('supplier_id', SUPPLIER_ID)
-        .range(p * 1000, p * 1000 + 999)
-      if (!data || data.length === 0) break
-      existingSpRows.push(...data)
-      if (data.length < 1000) break
-    }
-    const existingBySku = Object.fromEntries(existingSpRows.map(r => [r.supplier_sku, r]))
+    // Eksisterende rækker (leverandørvarer + Nye varer) med fingeraftryk
+    const state = await loadImportState(supabase, SUPPLIER_ID)
 
-    const existingStagingRows: { id: string; normalized_sku: string; status: string }[] = []
-    for (let p = 0; ; p++) {
-      const { data } = await supabase.from('supplier_product_staging')
-        .select('id, normalized_sku, status')
-        .eq('supplier_id', SUPPLIER_ID)
-        .range(p * 1000, p * 1000 + 999)
-      if (!data || data.length === 0) break
-      existingStagingRows.push(...data)
-      if (data.length < 1000) break
-    }
-    const existingStaging = Object.fromEntries(existingStagingRows.map(r => [r.normalized_sku, r]))
-
-    const BATCH = 50  // Smaller batches due to PDF downloads
+    // Før blev varerne skrevet én ad gangen (5–8 kald i træk pr. vare) — nu samlet pr. batch
+    const BATCH = 200
     const importStart = resume ? new Date(resume.started_at) : new Date()
     let processed = resume?.processed ?? 0, matched = resume?.matched ?? 0, staged  = resume?.staged ?? 0
     let updated   = resume?.updated   ?? 0, skipped = resume?.skipped ?? 0, errors  = resume?.errors ?? 0
+    let unchanged = resume?.unchanged ?? 0
     const errorLog: string[] = [...(resume?.error_log ?? [])]
 
     const clock = batchClock(deadline)
@@ -287,7 +267,7 @@ export async function importKapHorn(
         onProgress({
           stage: 'partial', total, processed, matched, staged, updated, skipped, errors,
           message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} behandlet — fortsætter i næste del...`,
-          cursor: { after_sku: skuOf(products[i - 1]), processed, matched, updated, staged, skipped, errors, error_log: errorLog, started_at: '', chunk: 0 },
+          cursor: { after_sku: skuOf(products[i - 1]), processed, matched, updated, staged, skipped, unchanged, errors, error_log: errorLog, started_at: '', chunk: 0 },
         })
         return
       }
@@ -297,14 +277,10 @@ export async function importKapHorn(
       const eans = batch.map(p => normalizeEan(p.ean13)).filter((e): e is string => !!e)
       const productByEan = await batchEanLookup(supabase, eans, SUPPLIER_ID)
 
-      for (const p of batch) {
-        const sku = String(p['Baltic-Child-Vnr'] ?? '').trim()
-        if (!sku) { processed++; continue }
-
+      const items: WriteItem[] = batch.map(p => {
+        const sku      = skuOf(p)
         const ean      = normalizeEan(p.ean13)
         const vejlIncl = vejlInclVat(p.VejlInclMoms)
-        const match    = ean ? (productByEan[ean] ?? null) : null
-        const existing = existingBySku[sku]
 
         const categories: string[] = []
         if (p.category)          categories.push(String(p.category).trim())
@@ -339,7 +315,13 @@ export async function importKapHorn(
         const specText = strOrNull(p.SpecPlain)
         if (specText) specFromFeed['Specifikationer (KH)'] = specText
 
-        const supplierData = {
+        const extraData = {
+          ean,
+          mps_sku:        strOrNull(p['MPS-Child-Vnr']),
+          vejl_excl_moms: toNum(p.VejlInclMoms),   // Kap-Horns tal som det står i filen (uden moms)
+          long_spec_html: strOrNull(p.LongSpecPdfHtml),
+        }
+        const supplier = {
           supplier_id:             SUPPLIER_ID,
           supplier_sku:            sku,
           supplier_product_name:   headLine || sku,
@@ -348,25 +330,23 @@ export async function importKapHorn(
           moq:                     toNum(p.Pack) ?? 1,
           supplier_images:         supplierImages,
           supplier_files:          supplierFiles,
-          // Nye dedikerede kolonner
           manufacturer_sku:        strOrNull(p['KapHorn-Child-Vnr']) || strOrNull(p['MPS-Child-Vnr']),
           supplier_parent_sku:     strOrNull(p['Baltic-Parent-Vnr-Pointer']),
           supplier_grandparent_sku: strOrNull(p['GrandParent']),
           supplier_variant_attributes: khVariantAttributes.length > 0 ? khVariantAttributes : null,
           accessories_skus:        accessories.length > 0 ? accessories : null,
           related_skus:            related.length    > 0 ? related    : null,
-          extra_data: {
-            ean,
-            mps_sku:        strOrNull(p['MPS-Child-Vnr']),
-            vejl_excl_moms: toNum(p.VejlInclMoms),   // Kap-Horns tal som det står i filen (uden moms)
-            long_spec_html: strOrNull(p.LongSpecPdfHtml),
-          },
+          extra_data:              extraData,
           variant_id: null,
           is_active:  true,
         }
 
-        if (match) {
-          const enrichData = {
+        return {
+          sku,
+          match: ean ? (productByEan[ean] ?? null) : null,
+          supplier,
+          images: supplierImages,
+          enrich: {
             dimensions:       { weight: toNum(p['weight-kg']) },
             descriptions:     {
               description:       strOrNull(p.LongPlain),
@@ -376,106 +356,46 @@ export async function importKapHorn(
             manufacturerSku:  strOrNull(p['KapHorn-Child-Vnr']) || strOrNull(p['MPS-Child-Vnr']),
             specifications:   specFromFeed,
             variantAttributes: khVariantAttributes,
-          }
-
-          if (existing) {
-            const { error } = await supabase.from('product_suppliers')
-              .update({ ...supplierData, priority: existing.priority, supplier_stock_updated_at: new Date().toISOString() })
-              .eq('id', existing.id)
-            if (error) { errors++; errorLog.push(`update ps sku=${sku}: ${error.message}`) } else {
-              updated++
-              await Promise.all([
-                supplierImages.length > 0 ? syncImagesToProduct(match.productId, supplierImages, 'kaphorn', supabase) : Promise.resolve(),
-                enrichMatchedProduct(match.productId, enrichData, supabase),
-              ])
-              const sRow = existingStaging[sku]
-              if (sRow && ['pending_review', 'needs_review'].includes(sRow.status)) {
-                await supabase.from('supplier_product_staging')
-                  .update({ status: 'matched', matched_product_id: match.productId, updated_at: new Date().toISOString() })
-                  .eq('id', sRow.id)
-              }
-            }
-          } else {
-            const { error } = await supabase.from('product_suppliers')
-              .insert({ ...supplierData, product_id: match.productId, variant_id: match.variantId, priority: 1 })
-            if (error) { errors++; errorLog.push(`insert ps sku=${sku}: ${error.message}`) } else {
-              matched++
-              await Promise.all([
-                supplierImages.length > 0 ? syncImagesToProduct(match.productId, supplierImages, 'kaphorn', supabase) : Promise.resolve(),
-                enrichMatchedProduct(match.productId, enrichData, supabase),
-              ])
-              const sRow = existingStaging[sku]
-              if (sRow && ['pending_review', 'needs_review'].includes(sRow.status)) {
-                await supabase.from('supplier_product_staging')
-                  .update({ status: 'matched', matched_product_id: match.productId, updated_at: new Date().toISOString() })
-                  .eq('id', sRow.id)
-              }
-            }
-          }
-        } else {
-          const stagingRow = existingStaging[sku]
-
-          const khRawData = {
-            supplier_sku:            sku,
-            supplier_product_name:   supplierData.supplier_product_name,
-            purchase_price:          null,
-            recommended_sales_price: vejlIncl,
-            manufacturer_sku:        supplierData.manufacturer_sku,
-            supplier_parent_sku:     supplierData.supplier_parent_sku,
-            supplier_grandparent_sku: supplierData.supplier_grandparent_sku,
-            supplier_variant_attributes: khVariantAttributes.length > 0 ? khVariantAttributes : null,
-            accessories_skus:        accessories.length > 0 ? accessories : null,
-            related_skus:            related.length    > 0 ? related    : null,
-            supplier_images:         supplierImages,
-            supplier_files:          supplierFiles,
-            short_description:       strOrNull(p.ShortPlain),
-            description:             strOrNull(p.LongPlain),
-            spec:                    specText,
-            weight_kg:               toNum(p['weight-kg']),
-            categories,
-            color:                   farve,
-            size:                    size,
-            ...supplierData.extra_data,
-            vejl_excl_moms:          toNum(p.VejlInclMoms),
-          }
-
-          if (stagingRow && stagingRow.status !== 'pending_review') {
-            await supabase.from('supplier_product_staging')
-              .update({ raw_data: khRawData, updated_at: new Date().toISOString() })
-              .eq('id', stagingRow.id)
-            skipped++
-            processed++
-            continue
-          }
-
-          const stagingUpsert = {
-            supplier_id:          SUPPLIER_ID,
-            raw_data:             khRawData,
-            normalized_name:      headLine || null,
-            normalized_ean:       ean,
-            normalized_sku:       sku,
-            normalized_unit:      null,
-            normalized_unit_size: null,
-            match_suggestions:    [],
-            status:               stagingRow ? stagingRow.status : 'pending_review',
-            updated_at:           new Date().toISOString(),
-          }
-
-          const { error } = stagingRow
-            ? await supabase.from('supplier_product_staging').update(stagingUpsert).eq('id', stagingRow.id)
-            : await supabase.from('supplier_product_staging').insert(stagingUpsert)
-          if (error) { errors++; errorLog.push(`staging sku=${sku}: ${error.message}`) } else staged++
+          },
+          staging: {
+            raw: {
+              supplier_sku:            sku,
+              supplier_product_name:   supplier.supplier_product_name,
+              purchase_price:          null,
+              recommended_sales_price: vejlIncl,
+              manufacturer_sku:        supplier.manufacturer_sku,
+              supplier_parent_sku:     supplier.supplier_parent_sku,
+              supplier_grandparent_sku: supplier.supplier_grandparent_sku,
+              supplier_variant_attributes: khVariantAttributes.length > 0 ? khVariantAttributes : null,
+              accessories_skus:        accessories.length > 0 ? accessories : null,
+              related_skus:            related.length    > 0 ? related    : null,
+              supplier_images:         supplierImages,
+              supplier_files:          supplierFiles,
+              short_description:       strOrNull(p.ShortPlain),
+              description:             strOrNull(p.LongPlain),
+              spec:                    specText,
+              weight_kg:               toNum(p['weight-kg']),
+              categories,
+              color:                   farve,
+              size:                    size,
+              ...extraData,
+              vejl_excl_moms:          toNum(p.VejlInclMoms),
+            },
+            name: headLine || null, ean,
+          },
         }
+      })
 
-        processed++
-      }
+      const r = await writeBatch(supabase, state, items, { supplierId: SUPPLIER_ID, source: 'kaphorn', stampStock: true })
+      processed += batch.length
+      matched += r.matched; updated += r.updated; unchanged += r.unchanged; staged += r.staged; skipped += r.skipped; errors += r.errors
+      errorLog.push(...r.errorLog)
 
       onProgress({
         stage: 'importing', total, processed, matched, staged, updated, skipped, errors,
-        message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} — ${matched} matchet, ${updated} opdateret, ${staged} til gennemgang`,
+        message: `${processed.toLocaleString('da-DK')} / ${total.toLocaleString('da-DK')} — ${matched} matchet, ${updated} opdateret (${unchanged} uændrede), ${staged} til gennemgang`,
       })
     }
-
     // Fletter ind i sync_state (før blev hele sync_state overskrevet med udgaven fra kørslens start)
     await supabase.from('suppliers').update({ last_synced_at: new Date().toISOString() }).eq('id', SUPPLIER_ID)
     await mergeSyncState(SUPPLIER_ID, { last_product_sync: new Date().toISOString(), last_import_errors: errorLog.slice(0, 500) })
@@ -484,7 +404,7 @@ export async function importKapHorn(
 
     onProgress({
       stage: 'done', total, processed, matched, staged, updated, skipped, errors,
-      message: `Færdig! ${matched} matchet · ${updated} opdateret · ${staged} afventer gennemgang · ${errors} fejl`,
+      message: `Færdig! ${matched} matchet · ${updated} opdateret (${unchanged} uændrede) · ${staged} afventer gennemgang · ${errors} fejl`,
     })
 
   } finally {
@@ -544,42 +464,47 @@ export async function syncKapHornStock(
       message: `${total.toLocaleString('da-DK')} lagerrækker — opdaterer...`,
     })
 
-    const BATCH = 100
+    // Alle Kap-Horns leverandørvarer i ét opslag (før: ét opslag + én opdatering pr. lagerrække, én ad gangen)
+    const existing = new Map<string, { id: string; extra_data: Record<string, unknown> | null }>()
+    for (let p = 0; ; p++) {
+      const { data, error } = await supabase.from('product_suppliers')
+        .select('id, supplier_sku, extra_data')
+        .eq('supplier_id', SUPPLIER_ID).order('id').range(p * 1000, p * 1000 + 999)
+      if (error) throw new Error(`Kunne ikke hente leverandørvarer: ${error.message}`)
+      for (const r of (data ?? []) as { id: string; supplier_sku: string; extra_data: Record<string, unknown> | null }[]) existing.set(r.supplier_sku, r)
+      if (!data || data.length < 1000) break
+    }
+
+    const BATCH = 200
     let processed = 0, updated = 0, skipped = 0, errors = 0
+    const now = new Date().toISOString()
 
     for (let i = 0; i < rows.length; i += BATCH) {
       const batch = rows.slice(i, i + BATCH)
+      const updates: { id: string; row: Record<string, unknown> }[] = []
 
       for (const row of batch) {
-        const sku = String(row.ArtNr ?? '').trim()
-        if (!sku) { processed++; continue }
-
-        const qty       = stockQty(row.LagerNU)
-        const firstFree = strOrNull(row['First-Free'])
-        const status    = String(row.status ?? '').trim()
-
-        const { data: existing } = await supabase
-          .from('product_suppliers')
-          .select('id')
-          .eq('supplier_id', SUPPLIER_ID)
-          .eq('supplier_sku', sku)
-          .maybeSingle()
-
-        if (!existing) { skipped++; processed++; continue }
-
-        const { error } = await supabase.from('product_suppliers')
-          .update({
-            supplier_stock_quantity:   qty,
-            supplier_stock_reserved:   0,
-            supplier_stock_updated_at: new Date().toISOString(),
-            item_status:               qty > 0 ? 'active' : 'out_of_stock',
-            extra_data:                { first_free: firstFree, supplier_status: status },
-          })
-          .eq('id', existing.id)
-
-        if (error) errors++; else updated++
         processed++
+        const sku = String(row.ArtNr ?? '').trim()
+        if (!sku) continue
+        const ex = existing.get(sku)
+        if (!ex) { skipped++; continue }
+
+        const qty = stockQty(row.LagerNU)
+        updates.push({ id: ex.id, row: {
+          supplier_stock_quantity:   qty,
+          supplier_stock_reserved:   0,
+          supplier_stock_updated_at: now,
+          item_status:               qty > 0 ? 'active' : 'out_of_stock',
+          in_stock_expected_date:    parseSupplierDate(row['First-Free']),   // vises på Indkøb (lib/supplier-availability.ts)
+          // Flettes ind — før blev extra_data overskrevet, så produktimportens felter (EAN, pris uden moms …) forsvandt hver morgen
+          extra_data: { ...(ex.extra_data ?? {}), first_free: strOrNull(row['First-Free']), supplier_status: String(row.status ?? '').trim() },
+        } })
       }
+      await runPool(updates, 20, async u => {
+        const { error } = await supabase.from('product_suppliers').update(u.row).eq('id', u.id)
+        if (error) errors++; else updated++
+      })
 
       onProgress({
         stage: 'importing', total, processed,
@@ -588,12 +513,9 @@ export async function syncKapHornStock(
       })
     }
 
-    await supabase.from('suppliers')
-      .update({
-        last_synced_at: new Date().toISOString(),
-        sync_state: { ...(s.sync_state ?? {}), last_stock_sync: new Date().toISOString() },
-      })
-      .eq('id', SUPPLIER_ID)
+    // Flettes ind (før blev hele sync_state overskrevet med udgaven fra kørslens start — også livstegn og sammendrag)
+    await supabase.from('suppliers').update({ last_synced_at: new Date().toISOString() }).eq('id', SUPPLIER_ID)
+    await mergeSyncState(SUPPLIER_ID, { last_stock_sync: new Date().toISOString() })
 
     onProgress({
       stage: 'done', total, processed,

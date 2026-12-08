@@ -15,7 +15,7 @@ export async function GET(request: Request) {
 
   const supabase = createServiceClient()
 
-  // Med butiksnavn (migration 082); uden migrationen findes relationen ikke
+  // Med butiksnavn (migration 083); uden migrationen findes relationen ikke
   const run = (sel: string) => {
     let q = supabase.from('stock_adjustments').select(sel).order('created_at', { ascending: false }).limit(limit)
     if (productId) q = q.eq('product_id', productId)
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
 
 // POST /api/inventory/adjustments
 // Body: { product_id, variant_id?, store_id?, field, delta, reason, note }
-// store_id udeladt → hovedlageret. Lageret ligger pr. butik (store_stock, migration 082).
+// store_id udeladt → hovedlageret. Lageret ligger pr. butik (store_stock, migration 083).
 export async function POST(request: Request) {
   const denied = await requireAdmin(); if (denied) return denied
   const admin = await getCurrentAdmin()

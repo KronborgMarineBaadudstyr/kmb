@@ -1,4 +1,4 @@
--- Migration 082: Fysiske butikker + lager pr. butik
+-- Migration 083: Fysiske butikker + lager pr. butik
 --
 -- stores       : butikkerne. Præcis én er hovedlager (is_main) — LoveSailing.dk's eget lager,
 --                som ordrer går til, når ingen lokal butik dækker kunden. Første butik er
