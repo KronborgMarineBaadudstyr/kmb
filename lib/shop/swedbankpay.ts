@@ -26,7 +26,8 @@ import { decryptSecret } from '@/lib/secrets'
 
 export const SWEDBANK_SETTING = 'swedbankpay'
 export type SwedbankEnv = 'test' | 'prod'
-export type SwedbankConfig = { token: string; payeeId: string; env: SwedbankEnv; payeeName?: string }
+// openTest: testmiljøet er åbent for alle besøgende (bag kodeordet før lancering) — til Swedbanks accepttest
+export type SwedbankConfig = { token: string; payeeId: string; env: SwedbankEnv; payeeName?: string; openTest?: boolean }
 
 const BASE: Record<SwedbankEnv, string> = {
   test: 'https://api.externalintegration.payex.com',

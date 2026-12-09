@@ -10,8 +10,9 @@ const PUBLIC_PREFIXES = [
 ]
 const PUBLIC_EXACT = ['/api/auth/login', '/api/health']
 
-// Sider uden kodeord før lancering (lib/site-gate.ts): admin, admin-login, selve kodeordssiden, afmelding fra mails
-const UNGATED = ['/admin', '/login', '/adgang', '/afmeld']
+// Sider uden kodeord før lancering (lib/site-gate.ts): admin, admin-login, selve kodeordssiden, afmelding fra mails,
+// /.well-known (Apple Pay-domæneverifikation skal kunne hentes uden login)
+const UNGATED = ['/admin', '/login', '/adgang', '/afmeld', '/.well-known']
 const ungated = (p: string) => UNGATED.some(u => p === u || p.startsWith(u + '/'))
 
 async function apiGuard(req: NextRequest) {

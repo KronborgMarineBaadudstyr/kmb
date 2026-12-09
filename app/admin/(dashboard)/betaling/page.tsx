@@ -5,6 +5,7 @@ import { getCurrentAdmin } from '@/lib/admin-auth'
 import { encryptSecret } from '@/lib/secrets'
 import { SWEDBANK_SETTING, resolveSwedbankConfig, checkSwedbankConfig, type SwedbankConfig } from '@/lib/shop/swedbankpay'
 import { ConfirmSubmit } from '../_confirm-submit'
+import { siteGateEnabled } from '@/lib/site-gate'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,7 +25,7 @@ async function saveConfig(formData: FormData) {
   const payeeId = String(formData.get('payeeId') ?? '').trim()
   const env     = formData.get('env') === 'prod' ? 'prod' : 'test'
   const payeeName = String(formData.get('payeeName') ?? '').trim().slice(0, 40) || 'LoveSailing'
-  if (!UUID.test(payeeId)) back('err=' + encodeURIComponent('Payee ID skal se sådan ud: 5cabf558-5283-482f-b252-4d58e06f6f3b (findes under Merchant details i Merchant Portal).'))
+  if (!UUID.test(payeeId)) back('err=' + encodeURIComponent('Payee ID skal se sådan ud: 5cabf558-5283-482f-b252-4d58e06f6f3b (står under Store Details → Payment Information i Merchant Portal).'))
   if (token.length < 20 || /\s/.test(token)) back('err=' + encodeURIComponent('Det ligner ikke et access token — kopiér hele token fra Merchant Portal.'))
   const cfg: SwedbankConfig = { token, payeeId, env, payeeName }
   const problem = await checkSwedbankConfig(cfg)
@@ -36,6 +37,21 @@ async function saveConfig(formData: FormData) {
   if (error) back('err=' + encodeURIComponent('Kunne ikke gemme — er migration 061 kørt?'))
   revalidatePath('/admin/betaling')
   back('ok=gemt')
+}
+
+// Swedbanks accepttest: testbetaling åben for alle besøgende (stadig bag kodeordet før lancering)
+async function setOpenTest(formData: FormData) {
+  'use server'
+  const me = await requireOwner()
+  const info = await resolveSwedbankConfig()
+  if (info.source !== 'shop' || !info.config || info.config.env !== 'test') back('err=' + encodeURIComponent('Kun muligt for en testopsætning gemt her på siden.'))
+  const cfg: SwedbankConfig = { ...info.config!, openTest: formData.get('open') === '1' }
+  const { error } = await createServiceClient().from('app_settings').update({
+    value: encryptSecret(JSON.stringify(cfg)), updated_at: new Date().toISOString(), updated_by: me.email,
+  }).eq('key', SWEDBANK_SETTING)
+  if (error) back('err=' + encodeURIComponent('Kunne ikke gemme.'))
+  revalidatePath('/admin/betaling')
+  back(cfg.openTest ? 'ok=aaben' : 'ok=lukket')
 }
 
 async function removeConfig() {
@@ -59,6 +75,8 @@ export default async function PaymentSettingsPage({ searchParams }: { searchPara
       ? '✓ Gemt. Online betaling er åben for alle kunder i checkout.'
       : '✓ Gemt i testmiljøet. Online betaling vises kun for dig og andre admins — test med et testkort (fx 5226 6121 9953 3406, vilkårlig udløb/CVC).',
     fjernet: 'Opsætningen er fjernet — online betaling er lukket.',
+    aaben:   '✓ Testbetaling er åben for alle, der kender kodeordet til shoppen. Husk at lukke den igen efter accepttesten.',
+    lukket:  '✓ Testbetaling er igen kun synlig for admins.',
   }
 
   return (
@@ -66,9 +84,10 @@ export default async function PaymentSettingsPage({ searchParams }: { searchPara
       <div>
         <h2 className="text-2xl font-bold text-gray-900 mb-1">Betaling (Swedbank Pay)</h2>
         <p className="text-sm text-gray-500">
-          Kort og MobilePay i checkout. Beløbet reserveres ved køb og trækkes først, når ordren markeres &quot;Sendt til kunden&quot; eller
-          &quot;Afhentet&quot; (annulleres ordren, frigives reservationen). Access token og Payee ID findes i Swedbank Pays Merchant Portal under
-          <em> Merchant details</em> — brug testportalen (External Integration) først.
+          Kort, MobilePay, Apple Pay og Google Pay i checkout (de betalingsformer, Swedbank har slået til på kontoen). Beløbet reserveres
+          ved køb og trækkes først, når ordren markeres &quot;Sendt til kunden&quot; eller &quot;Afhentet&quot; (annulleres ordren, frigives
+          reservationen). Log ind på <a href="https://merchantportal.swedbankpay.com/" target="_blank" rel="noreferrer" className="underline">merchantportal.swedbankpay.com</a>,
+          vælg testkontoen og gå til <em>Store Details → Payment Information</em>: dér står Payee ID, og dér opretter du et access token.
         </p>
       </div>
 
@@ -82,13 +101,28 @@ export default async function PaymentSettingsPage({ searchParams }: { searchPara
             <p>
               {c.env === 'prod'
                 ? <span className="font-semibold text-green-700">● Produktion — åben for alle kunder</span>
-                : <span className="font-semibold text-amber-700">● Testmiljø — kun synlig for admins i checkout</span>}
+                : c.openTest && siteGateEnabled()
+                  ? <span className="font-semibold text-amber-700">● Testmiljø — åben for alle med kodeordet til shoppen (accepttest)</span>
+                  : <span className="font-semibold text-amber-700">● Testmiljø — kun synlig for admins i checkout</span>}
             </p>
             <p>Payee ID <span className="font-mono">{c.payeeId}</span> · token <span className="font-mono">…{info.hint}</span>{c.payeeName ? ` · ${c.payeeName}` : ''}</p>
             {info.source === 'env' && <p className="text-gray-500">Fra serveropsætningen (SWEDBANK_PAY_TOKEN / SWEDBANK_PAY_PAYEE_ID).</p>}
             {info.source === 'shop' && info.updated_at && <p className="text-gray-500">Gemt {fmt(info.updated_at)}{info.updated_by ? ` af ${info.updated_by}` : ''}</p>}
           </div>
         ) : <p className="text-sm text-amber-700">Ikke sat op — online betaling er lukket i checkout (kun betal ved afhentning for kendte kunder).</p>}
+        {c?.env === 'test' && info.source === 'shop' && (
+          <form action={setOpenTest} className="mt-4 border-t border-gray-100 pt-4">
+            <input type="hidden" name="open" value={c.openTest ? '0' : '1'} />
+            <p className="text-sm text-gray-700 mb-2">
+              <strong>Accepttest hos Swedbank:</strong> før live skal Swedbank selv gennemføre testkøb på shoppen. Åbn testbetalingen for
+              alle besøgende, og send dem adressen og kodeordet til shoppen. {siteGateEnabled()
+                ? 'Det virker kun, mens kodeordet før lancering er slået til, så rigtige kunder aldrig ser testbetalingen.'
+                : <span className="text-red-700">Kodeordet før lancering er slået fra, så testbetaling kan ikke åbnes for alle.</span>}
+            </p>
+            <ConfirmSubmit label={c.openTest ? 'Luk testbetaling for andre end admins' : 'Åbn testbetaling for accepttest'} pendingLabel="Gemmer…" disabled={!c.openTest && !siteGateEnabled()}
+              className="px-3 py-1.5 text-sm border border-gray-300 text-gray-800 rounded-md hover:bg-gray-50 font-medium disabled:opacity-40" />
+          </form>
+        )}
         {info.unreadable && <p className="mt-2 text-sm text-red-700">Den gemte opsætning kan ikke læses (krypteringsnøglen er skiftet). Indtast den igen.</p>}
         {(info.source === 'shop' || info.unreadable) && (
           <form action={removeConfig} className="mt-4">
