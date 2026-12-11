@@ -11,7 +11,7 @@ import { getCurrentAdmin } from '@/lib/admin-auth'
 import { getCategoryTree, slugify } from '@/lib/shop/categories'
 import { getAttrOrder } from '@/lib/shop/variant-order'
 import { sortVariantsByAttributes } from '@/lib/variant-attributes'
-import { splitOutlet, attrLabel } from '@/lib/shop/variant-pricing'
+import { splitOutlet, attrLabel, soleVariant } from '@/lib/shop/variant-pricing'
 import { getPriceSeries } from '@/lib/shop/price-history'
 import { getOffers, offerKey, type OfferEntity } from '@/lib/shop/offers'
 import { PriceChart } from './_price-chart'
@@ -194,18 +194,24 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   // Varianter med afvigende pris er outlet-varer (lib/shop/variant-pricing.ts). ?variant=<id> på en af dem viser den som et selvstændigt produkt
   const { reference, regular, outlet } = splitOutlet(variants, p.sales_price ?? null)
   const outletVariant = variantParam ? outlet.find(v => v.id === variantParam) ?? null : null
-  const hasVariants = !outletVariant && (regular.length > 0 || outlet.length > 0)
+  // Kun én aktiv variant: intet at vælge — sælges som almindelig vare med variantens pris (kurvlinje produktId__variantId)
+  const sole = outletVariant ? null : soleVariant(variants)
+  const hasVariants = !outletVariant && !sole && (regular.length > 0 || outlet.length > 0)
   const title = outletVariant ? `${p.name} ${attrLabel(outletVariant.attributes)}`.trim() : p.name
-  const shownPrice = outletVariant ? outletVariant.sales_price : (hasVariants ? null : (p.sales_price ?? reference))
+  const shownPrice = outletVariant ? outletVariant.sales_price
+    : sole ? (sole.sales_price ?? p.sales_price ?? null)
+    : (hasVariants ? null : (p.sales_price ?? reference))
   // Prisudviklingen følger den pris kunden ser: outlet-varianten, produktets egen pris, ellers en variant med normalprisen
   const historyFor: { variantId: string | null; current: number | null } =
     outletVariant ? { variantId: outletVariant.id, current: outletVariant.sales_price }
+    : sole?.sales_price != null ? { variantId: sole.id, current: sole.sales_price }
     : p.sales_price != null || !hasVariants ? { variantId: null, current: p.sales_price ?? null }
     : { variantId: regular.find(v => v.sales_price === reference)?.id ?? regular[0]?.id ?? null, current: reference }
 
   // Tilbud der opfylder reglerne for prismarkedsføring: varen selv / outlet-varianten, eller hver almindelig variant
   const offerEntities: OfferEntity[] = hasVariants
     ? regular.map(v => ({ productId: p.id, variantId: v.id, normal: v.sales_price ?? p.sales_price ?? null, ownPrice: v.sales_price != null }))
+    : sole ? [{ productId: p.id, variantId: sole.id, normal: shownPrice ?? null, ownPrice: sole.sales_price != null }]
     : [{ productId: p.id, variantId: outletVariant?.id ?? null, normal: shownPrice ?? null }]
   const offers = await getOffers(offerEntities)
   const offer = hasVariants ? null : offers.get(offerKey(offerEntities[0])) ?? null
@@ -299,8 +305,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
               />
             : <AddToCartBtn
                 product={{
-                  id:    outletVariant ? `${p.id}__${outletVariant.id}` : p.id,   // produktId__variantId → ordren får variantens pris
-                  name:  outletVariant ? `${title} (Outlet)` : p.name,
+                  id:    outletVariant ? `${p.id}__${outletVariant.id}` : sole ? `${p.id}__${sole.id}` : p.id,   // produktId__variantId → ordren får variantens pris
+                  name:  outletVariant ? `${title} (Outlet)` : sole && attrLabel(sole.attributes) ? `${p.name} (${attrLabel(sole.attributes, '').replace(/ \/ /g, ', ')})` : p.name,
                   price: sellPrice ?? 0, image: primaryImage,
                 }}
               />

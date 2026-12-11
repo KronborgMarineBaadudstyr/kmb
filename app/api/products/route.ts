@@ -1,7 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/api-admin'
-import { splitOutlet } from '@/lib/shop/variant-pricing'
+import { splitOutlet, soleVariant } from '@/lib/shop/variant-pricing'
 import { getOffers, displayEntity, offerKey } from '@/lib/shop/offers'
 
 export const dynamic = 'force-dynamic'
@@ -187,6 +187,8 @@ export async function GET(request: Request) {
   // Tilbud (kun shoppen): gældende kampagner der opfylder reglerne for prismarkedsføring (lib/shop/offers.ts)
   const entities = productList.map(p => {
     const vs = variantsByProduct.get(p.id) ?? []
+    const sole = soleVariant(vs)
+    if (sole) return { productId: p.id, variantId: sole.id, normal: sole.sales_price ?? (p.sales_price as number | null) ?? null, ownPrice: sole.sales_price != null }
     const split = vs.length ? splitOutlet(vs, (p.sales_price as number | null) ?? null) : null
     return displayEntity(p.id, (p.sales_price as number | null) ?? null, split?.regular ?? [], split ? split.reference : ((p.sales_price as number | null) ?? null))
   })
@@ -198,13 +200,16 @@ export async function GET(request: Request) {
     const vs      = variantsByProduct.get(p.id) ?? []
     const split   = vs.length ? splitOutlet(vs, (p.sales_price as number | null) ?? null) : null
     const offer   = offers.get(offerKey(entities[i])) ?? null
+    const sole    = soleVariant(vs)   // én variant = intet valg: kortet lægger den i kurven direkte
     return {
       ...p,
       primary_image_url: primary?.url ?? null,
       image_count:       imgs.length,
       variant_count:     vs.length,
-      display_price:     split ? split.reference : ((p.sales_price as number | null) ?? null),
-      outlet_count:      split ? split.outlet.length : 0,
+      sole_variant_id:   sole?.id ?? null,
+      display_price:     sole ? (sole.sales_price ?? (p.sales_price as number | null) ?? null)
+                         : split ? split.reference : ((p.sales_price as number | null) ?? null),
+      outlet_count:      sole ? 0 : split ? split.outlet.length : 0,
       offer:             offer ? { price: offer.price, before: offer.before, end_date: offer.end_date, clearance: offer.clearance } : null,
       product_images:    undefined,
     }
