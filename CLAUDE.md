@@ -128,11 +128,11 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 - `080_frontpage_banners.sql` — `campaigns.show_on_frontpage` + `banner_image_url` + `banner_text` (kampagne-banner på forsiden) ✅ kørt
 - `081_stock_requests.sql` — `stock_requests` (lagerbestillinger: admin bestiller varer hjem til eget lager — open/ordered/received/cancelled, `ordered` = bestillingsposten) ✅ kørt
 - `082_motor_olie_sejlbaad.sql` — "Motor & Olie" også under Sejlbåd (`boat_types` begge) + varer i kategorien med `boat_type` kun motorbåd får begge (trin 2 kan springes over)
-- `090_stores.sql` — `stores` (fysiske butikker, ét hovedlager `is_main` = Kronborg), `store_stock` (lager pr. butik; nuværende eget lager flyttes til Kronborg), `store_stock_adjust()`, `store_id` på `stock_adjustments`/`stock_requests`, `shop_users.primary_store_id`. Triggere holder `own_stock_*` som totaler
-- `091_order_store.sql` — `orders.store_id` (alle eksisterende → Kronborg; nye uden butik → hovedlageret via trigger), `fulfillment`, `commission_pct/_fixed/_amount`, `routing`; `order_stock_apply()` pr. butik (`line_items[].reserved_store_id`)
+- `090_stores.sql` — `stores` (fysiske butikker, ét hovedlager `is_main` = Kronborg), `store_stock` (lager pr. butik; nuværende eget lager flyttes til Kronborg), `store_stock_adjust()`, `store_id` på `stock_adjustments`/`stock_requests`, `shop_users.primary_store_id`. Triggere holder `own_stock_*` som totaler ✅ kørt
+- `091_order_store.sql` — `orders.store_id` (alle eksisterende → Kronborg; nye uden butik → hovedlageret via trigger), `fulfillment`, `commission_pct/_fixed/_amount`, `routing`; `order_stock_apply()` pr. butik (`line_items[].reserved_store_id`) ✅ kørt
 - `092_delite_supplier.sql` — Delite leverandør-række (excel, manuelt upload) + Delites brands i `known_brands` (kan køres flere gange). 083–089 er ikke brugt, 090/091 er multi-butik
 - `093` er reserveret til egenskabsmotoren
-- `094_store_routing.sql` — `postal_codes` (postnr. → midtpunkt, importeres på `/admin/butikker`), `stores.logo_url`, `campaigns.store_id` (butikkens egne restsalgskampagner)
+- `094_store_routing.sql` — `postal_codes` (postnr. → midtpunkt, importeres på `/admin/butikker`), `stores.logo_url`, `campaigns.store_id` (butikkens egne restsalgskampagner) ✅ kørt
 
 ## Cron Jobs (vercel.json — tider i UTC; dansk tid = +1 om vinteren, +2 om sommeren)
 | Endpoint | UTC | Beskrivelse |
