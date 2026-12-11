@@ -13,8 +13,8 @@
  * - Status: "Activ", "End of Life", "Dead" — Dead springes over (kan ikke købes)
  * - Ordrer (API med IP-whitelist) og ordrestatus (/orders) er ikke en del af importen
  *
- * Login: COMSTEDT_SFTP_HOST / COMSTEDT_SFTP_USER / COMSTEDT_SFTP_PASSWORD (Vercel) — eller ftp_host/ftp_user/
- * ftp_password på leverandørrækken. Skriv aldrig loginoplysningerne i repoet.
+ * Login: ftp_host/ftp_user/ftp_password på leverandørrækken (som Palby, Columbus og Kap-Horn — sættes med SQL i Supabase,
+ * se migration 095), ellers COMSTEDT_SFTP_HOST / COMSTEDT_SFTP_USER / COMSTEDT_SFTP_PASSWORD. Aldrig i repoet.
  *
  * Kolonnerne findes ud fra overskrifterne (store/små bogstaver, mellemrum og tegn ignoreres), ikke placeringen.
  */
@@ -247,12 +247,12 @@ export function parseComstedtCsv(content: string): { items: NormalizedItem[]; de
 type SupplierRow = { id: string; ftp_host: string | null; ftp_port: number | null; ftp_user: string | null; ftp_password: string | null }
 
 function credentials(s: SupplierRow) {
-  const host     = process.env.COMSTEDT_SFTP_HOST     || s.ftp_host
-  const username = process.env.COMSTEDT_SFTP_USER     || s.ftp_user
-  const password = process.env.COMSTEDT_SFTP_PASSWORD || s.ftp_password
-  const port     = Number(process.env.COMSTEDT_SFTP_PORT || s.ftp_port || 22)
+  const host     = s.ftp_host     || process.env.COMSTEDT_SFTP_HOST
+  const username = s.ftp_user     || process.env.COMSTEDT_SFTP_USER
+  const password = s.ftp_password || process.env.COMSTEDT_SFTP_PASSWORD
+  const port     = Number(s.ftp_port || process.env.COMSTEDT_SFTP_PORT || 22)
   if (!host || !username || !password) {
-    throw new Error('Comstedts SFTP-login mangler — sæt COMSTEDT_SFTP_HOST, COMSTEDT_SFTP_USER og COMSTEDT_SFTP_PASSWORD i Vercel (Production) og redeploy')
+    throw new Error('Comstedts SFTP-login mangler — sæt ftp_host, ftp_user og ftp_password på Comstedt-rækken i Supabase (se migration 095)')
   }
   // SFTP kører altid på port 22 hos Alliance Marine; FTP-standardporten 21 på leverandørrækken betyder "ikke sat"
   return { host, username, password, port: port === 21 ? 22 : port }

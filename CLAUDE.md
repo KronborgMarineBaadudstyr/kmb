@@ -79,7 +79,7 @@ vercel.json             # Cron job schedules
 - Intet lager, kategorier, billeder eller minimumsordre. Mål står kun i navnet i blandede enheder — motoren læser dem ud (453 af 714 har mål). Brand pr. vare fra navnet (migration 092 tilføjer VION, Altitude, Barostar, E.S. Sørensen til `known_brands`)
 
 ### Comstedt (Alliance Marine)
-- Alliance Marine-gruppens partnerkanal (også Plastimo, Kent, VDM, Intermer): SFTP på Azure blob storage, port 22. Login i Vercel-env `COMSTEDT_SFTP_HOST`/`COMSTEDT_SFTP_USER`/`COMSTEDT_SFTP_PASSWORD` (alternativt `ftp_*` på leverandørrækken) — aldrig i repoet
+- Alliance Marine-gruppens partnerkanal (også Plastimo, Kent, VDM, Intermer): SFTP på Azure blob storage, port 22. Login på leverandørrækken (`ftp_host`/`ftp_port` 22/`ftp_user`/`ftp_password`, sat med SQL i Supabase som Palby/Columbus — Kåre 11/12), fallback env `COMSTEDT_SFTP_*` — aldrig i repoet
 - Fil: nyeste `/products/comstedt_products_*.csv` — pipe-separeret, punktum som decimal, overskrifter i første linje (kolonner findes på navn), fuld fil. Produktdata/priser dagligt, lager hver halve time (lageropdateringen læser samme fil, kl. 07.15 og 12.15)
 - `Public Price Ex VAT` er **uden moms** → ×1,25 (Kåre 11/12, som Kap-Horn); `extra_data.vejl_excl_moms` = filens tal. `Net price Ex VAT` = indkøbspris
 - Kategorier Universe › Family › Department (lokalt sprog, ellers EN); `Parent ID` → `parent_sku`; brand, salgsenhed, kolli (`unit_size`), minimumsordre (`moq`), købsmultipla, farligt gods/pyroteknik, oprindelsesland, toldkode og status i `extra_data`. Status `Dead` springes over. EAN-14 med foranstillet 0 gemmes som EAN-13
@@ -136,7 +136,7 @@ Køres **manuelt** i Supabase SQL Editor i denne rækkefølge:
 - `080_frontpage_banners.sql` — `campaigns.show_on_frontpage` + `banner_image_url` + `banner_text` (kampagne-banner på forsiden) ✅ kørt
 - `081_stock_requests.sql` — `stock_requests` (lagerbestillinger: admin bestiller varer hjem til eget lager — open/ordered/received/cancelled, `ordered` = bestillingsposten) ✅ kørt
 - `082_motor_olie_sejlbaad.sql` — "Motor & Olie" også under Sejlbåd (`boat_types` begge) + varer i kategorien med `boat_type` kun motorbåd får begge (trin 2 kan springes over)
-- `095_comstedt_supplier.sql` — Comstedt leverandør-række (SFTP; login sættes i Vercel-env, ikke i migrationen). 093 er reserveret til egenskabsmotoren, 094 til multi-butik
+- `095_comstedt_supplier.sql` — Comstedt leverandør-række (SFTP; login sættes med UPDATE på rækken, ikke i migrationen) ✅ kørt. 093 er reserveret til egenskabsmotoren, 094 til multi-butik
 - `092_delite_supplier.sql` — Delite leverandør-række (excel, manuelt upload) + Delites brands i `known_brands` (kan køres flere gange). 083–089 er ikke brugt, 090/091 er multi-butik
 
 ## Cron Jobs (vercel.json — tider i UTC; dansk tid = +1 om vinteren, +2 om sommeren)
@@ -230,7 +230,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
 CRON_SECRET=          # Bruges af verifyCronRequest() — sæt også i Vercel dashboard
 ENGHOLM_API_KEY=      # Engholms produkt-API (header ApiKey) — importen fejler med klar besked, hvis den mangler
-COMSTEDT_SFTP_HOST=   # Comstedt / Alliance Marine SFTP (port 22) — fra deres "SFTP Access"-dokument
+COMSTEDT_SFTP_HOST=   # Valgfri. Comstedts SFTP-login ligger normalt på leverandørrækken (ftp_*); bruges kun hvis den er tom
 COMSTEDT_SFTP_USER=
 COMSTEDT_SFTP_PASSWORD=
 RESEND_API_KEY=       # Login-links, ordremails, påmindelser, "Gem kurv"

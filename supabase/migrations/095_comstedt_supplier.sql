@@ -4,8 +4,10 @@
 -- i importøren; "Net price Ex VAT" er indkøbsprisen. Importeres af /api/cron/sync-comstedt (nat) og
 -- /api/cron/sync-comstedt-stock (lager, morgen og middag).
 --
--- SFTP-login står IKKE her. Sæt COMSTEDT_SFTP_HOST, COMSTEDT_SFTP_USER og COMSTEDT_SFTP_PASSWORD i Vercel (Production)
--- og redeploy (alternativt ftp_host/ftp_user/ftp_password på rækken, som Columbus).
+-- SFTP-login står IKKE her. Sæt det på rækken i Supabase SQL Editor (som Palby/Columbus/Kap-Horn) med værdierne fra
+-- Alliance Marines "SFTP Access"-dokument:
+--   UPDATE suppliers SET ftp_host = '<Host>', ftp_port = 22, ftp_user = '<Username>', ftp_password = '<Password>'
+--   WHERE name = 'Comstedt';
 -- Kan køres flere gange: opretter rækken, hvis den mangler, ellers opdateres opsætningen (login røres ikke).
 UPDATE suppliers
 SET data_format = 'ftp', sync_interval_hours = 24, active = true,
