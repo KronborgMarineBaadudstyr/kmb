@@ -33,9 +33,26 @@ import { loadImportState, writeBatch, type WriteItem } from './batch-writer'
  *                             Alle nye leverandører opgiver vejl. pris inkl. moms (Kåre, 4/12) — kun Kap-Horn er
  *                             ekskl. og ganges med 1,25 i sin egen importør.
  * Lager: rå tal fra filen (null = filen har intet lager) — motoren runder med stockQty().
- * Mål: kg og cm (products.weight/length/width/height vises i kg og cm).
+ * Mål: angives altid MED enhed (`Measure`), fordi leverandørerne bruger forskellige enheder — importøren skal
+ *   vide, hvad filen bruger, og må ikke gætte. Motoren omregner til kg og cm (products.weight/length/width/height).
+ *   Står målene kun i varenavnet (fx "ø190mm"), lades de være — de læses ikke ud af navnet.
+ * Minimumsordre (moq) hører til bestilling hos leverandøren: sæt den kun, når filen faktisk har den.
  * Kategorier: leverandørens egne, øverst først — gemmes som leverandørinfo og læres til vores træ i Saml ens varer.
  */
+export type Measure = { value: number; unit: 'mm' | 'cm' | 'm' | 'in' }
+export type Weight  = { value: number; unit: 'g' | 'kg' | 'lb' }
+
+const TO_CM: Record<Measure['unit'], number> = { mm: 0.1, cm: 1, m: 100, in: 2.54 }
+const TO_KG: Record<Weight['unit'], number>  = { g: 0.001, kg: 1, lb: 0.45359237 }
+const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d
+
+export function toCm(m: Measure | null | undefined): number | null {
+  return m && Number.isFinite(m.value) && m.value > 0 ? round(m.value * TO_CM[m.unit], 2) : null
+}
+export function toKg(w: Weight | null | undefined): number | null {
+  return w && Number.isFinite(w.value) && w.value > 0 ? round(w.value * TO_KG[w.unit], 3) : null
+}
+
 export type NormalizedItem = {
   sku:  string                // leverandørens varenummer
   ean:  string | null         // EAN/GTIN — match mod products
@@ -54,10 +71,10 @@ export type NormalizedItem = {
   unit?:              string | null
   unit_size?:         number | null
 
-  weight_kg?: number | null
-  length_cm?: number | null
-  width_cm?:  number | null
-  height_cm?: number | null
+  weight?: Weight | null
+  length?: Measure | null
+  width?:  Measure | null
+  height?: Measure | null
 
   categories?: string[]
 
@@ -70,7 +87,7 @@ export type NormalizedItem = {
 
   accessories_skus?: string[]
   related_skus?:     string[]
-  moq?:              number | null
+  moq?:              number | null        // kun hvis filen har den (bestilling hos leverandøren)
 
   extra_data?: Record<string, unknown>     // leverandørspecifikt — gemmes, tolkes ikke
 }
@@ -99,10 +116,7 @@ export function toWriteItem(item: NormalizedItem, supplierId: string, match: Ean
     url: img.url, alt: img.alt ?? item.name, is_primary: img.is_primary ?? i === 0,
   }))
   const categories = item.categories ?? []
-  const dims = {
-    weight: positive(item.weight_kg), length: positive(item.length_cm),
-    width:  positive(item.width_cm),  height: positive(item.height_cm),
-  }
+  const dims = { weight: toKg(item.weight), length: toCm(item.length), width: toCm(item.width), height: toCm(item.height) }
 
   const supplier: Record<string, unknown> = {
     supplier_id:                 supplierId,
@@ -111,7 +125,6 @@ export function toWriteItem(item: NormalizedItem, supplierId: string, match: Ean
     purchase_price:              positive(item.purchase_price),
     recommended_sales_price:     positive(item.recommended_sales_price),
     ...(qty != null ? { supplier_stock_quantity: qty, item_status: qty > 0 ? 'active' : 'out_of_stock' } : { item_status: 'active' }),
-    supplier_stock_reserved:     0,
     in_stock_expected_date:      item.in_stock_expected_date ?? null,
     supplier_images:             images,
     supplier_files:              item.files ?? [],
@@ -122,7 +135,8 @@ export function toWriteItem(item: NormalizedItem, supplierId: string, match: Ean
     accessories_skus:            nonEmpty(item.accessories_skus),
     related_skus:                nonEmpty(item.related_skus),
     unit:                        item.unit ?? null,
-    moq:                         item.moq && item.moq > 0 ? Math.round(item.moq) : 1,   // NOT NULL i databasen
+    // moq er NOT NULL (standard 1) — sendes kun, når filen har en minimumsordre
+    ...(item.moq && item.moq > 0 ? { moq: Math.round(item.moq) } : {}),
     extra_data: {
       ean:        item.ean,
       brand:      item.brand ?? null,
@@ -165,6 +179,7 @@ export function toWriteItem(item: NormalizedItem, supplierId: string, match: Ean
         description:                 item.description ?? null,
         short_description:           item.short_description ?? null,
         ...dims,                     // weight (kg), length/width/height (cm) — som Nye varer og Saml ens varer læser dem
+        ...(item.moq && item.moq > 0 ? { moq: Math.round(item.moq) } : {}),
         categories,
         brand:                       item.brand ?? null,
         unit:                        item.unit ?? null,
