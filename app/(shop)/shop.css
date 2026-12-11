@@ -468,6 +468,73 @@
 }
 
 
+/* Med kampagne-banner: velkomsten til venstre, banneret til højre (mobil: banneret under teksten) */
+.ls-hero--split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px;
+  align-items: stretch;
+}
+.ls-hero--split .ls-hero-content { align-self: center; }
+.ls-hero-banner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  min-height: 340px;
+  padding: 28px;
+  border: 1px solid rgba(255,255,255,.35);
+  background-color: rgba(255,255,255,.06);
+  background-size: cover;
+  background-position: center;
+  color: var(--kmb-white);
+  text-decoration: none;
+  overflow: hidden;
+}
+.ls-hero-banner--image { border-color: transparent; }
+.ls-hero-banner--image::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgba(26,37,67,.92) 0%, rgba(26,37,67,.55) 45%, rgba(26,37,67,0) 80%);
+}
+.ls-hero-banner > * { position: relative; }
+.ls-hero-banner h2 {
+  font-family: var(--serif);
+  font-size: var(--fs-h2);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--kmb-white);
+  margin: 0 0 10px;
+}
+.ls-hero .ls-hero-banner p { margin: 0 0 12px; }
+.ls-hero-banner-end {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: rgba(255,255,255,.8);
+  margin-bottom: 18px;
+}
+.ls-hero-banner--dummy { border-style: dashed; }
+.ls-hero-banner > .ls-hero-banner-tag {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 4px 10px;
+  border: 1px solid rgba(255,255,255,.6);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.ls-hero-banner:hover .ls-btn-primary { background: var(--kmb-white); color: var(--kmb-navy); }
+@media (max-width: 900px) {
+  .ls-hero--split { grid-template-columns: 1fr; gap: 32px; }
+  .ls-hero-banner { min-height: 260px; padding: 22px; }
+}
+
 @media (max-width: 767px) {
   .ls-hero { padding-block: 40px 32px; }
   .ls-hero-deco-circle--1 { width: 280px; height: 280px; right: -80px; top: -100px; }
@@ -494,40 +561,6 @@
   text-transform: uppercase;
   line-height: 1.25;
 }
-
-/* ── CATEGORY GRID (forsiden — kompakt) ─────────────────────── */
-.ls-catgrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 10px;
-  margin-bottom: 8px;
-}
-.ls-cattile {
-  background: var(--card);
-  border-radius: var(--r-lg);
-  padding: 18px 12px 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  text-decoration: none;
-  color: var(--ink);
-  border: 1px solid var(--line);
-  transition: border-color .15s, background .15s;
-  text-align: center;
-}
-.ls-cattile:hover { border-color: var(--navy); }
-.ls-cattile-icon {
-  width: 44px;
-  height: 44px;
-  background: var(--paper);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-}
-.ls-cattile-name { font-size: var(--fs-small); font-weight: 600; line-height: 1.3; }
-.ls-cattile-count { font-size: var(--fs-small); color: var(--ink-3); }
 
 /* ── KATEGORI HERO (oversigtsside) ──────────────────────────── */
 .ls-cat-hero {
@@ -562,79 +595,114 @@
   margin: 0;
 }
 
-/* ── KATEGORI GRID (oversigtsside — fuld) ────────────────────── */
+/* ── KATEGORI GRID — navnet i en knap (_category-tile.tsx) ─────── */
 .ls-catgrid-full {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-}
-@media (max-width: 1024px) { .ls-catgrid-full { grid-template-columns: repeat(3, 1fr); } }
-@media (max-width: 640px)  { .ls-catgrid-full { grid-template-columns: repeat(2, 1fr); gap: 8px; } }
-
-.ls-cattile-full {
-  background: var(--card);
-  border-radius: var(--r-lg);
-  border: 1px solid var(--line);
-  padding: 20px 18px 16px;
-  display: flex;
-  flex-direction: column;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 10px;
-  text-decoration: none;
-  color: var(--ink);
-  transition: border-color .15s;
-  position: relative;
 }
-.ls-cattile-full:hover { border-color: var(--navy); }
-.ls-cattile-full:hover .ls-cattile-full-arrow { color: var(--navy); opacity: 1; }
-
-.ls-cattile-full-icon {
-  width: 52px; height: 52px;
-  border-radius: var(--r-md);
-  background: var(--paper);
+@media (max-width: 640px) { .ls-catgrid-full { grid-template-columns: 1fr 1fr; gap: 8px; } }
+.ls-catbtn {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 26px;
-  flex-shrink: 0;
-  overflow: hidden;
+  text-align: center;
+  min-height: 56px;
+  width: 100%;
+  overflow-wrap: anywhere;
 }
-.ls-cattile-full-icon img { width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 640px) { .ls-catbtn { padding: 12px 10px; } }
 
-.ls-cattile-full-body { flex: 1; display: flex; flex-direction: column; gap: 5px; }
-.ls-cattile-full-name {
-  font-size: var(--fs-h6);
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--ink);
+/* Fold-ud med underkategorier (_category-grid.tsx): panelet ligger i fuld bredde under den åbne knaps række */
+.ls-catbtn--expand { gap: 10px; }
+.ls-catbtn-caret {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform .15s ease;
 }
-.ls-cattile-full-desc {
-  font-size: var(--fs-small);
-  color: var(--ink-3);
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.ls-cattile-full-count {
-  font-size: var(--fs-small);
-  font-weight: 600;
-  color: var(--navy-700);
+.ls-catbtn[aria-expanded="true"] .ls-catbtn-caret { transform: translateY(2px) rotate(-135deg); }
+.ls-catpanel {
+  grid-column: 1 / -1;
+  position: relative;
+  background: var(--kmb-mist);
+  border-top: 2px solid var(--kmb-navy);
+  padding: 24px 28px 20px;
   margin-top: 4px;
+  animation: ls-catpanel-in .18s ease-out;
 }
-.ls-cattile-full-arrow {
+/* Pil op mod den åbne knap */
+.ls-catpanel::before {
+  content: "";
   position: absolute;
-  top: 18px; right: 16px;
-  font-size: 16px;
-  color: var(--ink-3);
-  opacity: .4;
-  transition: color .15s, opacity .15s;
+  top: -10px;
+  left: var(--arrow-x, 50%);
+  margin-left: -9px;
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-bottom: 8px solid var(--kmb-navy);
 }
-
+@keyframes ls-catpanel-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .ls-catpanel { animation: none; }
+  .ls-catbtn-caret { transition: none; }
+}
+.ls-catpanel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  columns: 4 200px;
+  column-gap: 32px;
+}
+.ls-catpanel-list li {
+  break-inside: avoid;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ls-catpanel-list a {
+  color: var(--ink);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  text-decoration: none;
+}
+.ls-catpanel-list a:hover,
+.ls-catpanel-list a:focus-visible { text-decoration: underline; }
+.ls-catpanel-count { color: var(--ink-3); font-size: var(--fs-small); flex: none; }
+.ls-catpanel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+}
+.ls-catpanel-all {
+  color: var(--ink);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ls-catpanel-all:hover { text-decoration-thickness: 2px; }
+.ls-catpanel-close {
+  background: none;
+  border: 0;
+  padding: 8px 0;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-decoration: underline;
+  cursor: pointer;
+}
 @media (max-width: 640px) {
-  .ls-cattile-full { padding: 14px 12px; }
-  .ls-cattile-full-icon { width: 40px; height: 40px; font-size: 20px; }
-  .ls-cattile-full-desc { display: none; }
+  .ls-catpanel { padding: 16px 16px 14px; }
+  .ls-catpanel-list { columns: 1; }
 }
 
 /* ── PRODUCT GRID ────────────────────────────────────────────── */
@@ -1358,7 +1426,33 @@
   padding: 56px calc(50vw - 50%) 48px;
   margin: 0 calc(50% - 50vw);
 }
-.ls-cat-listing-hero-content { max-width: 740px; }
+.ls-cat-listing-hero-content { max-width: 740px; position: relative; }
+/* Med kategoriens billede (bredformat, fx 1920 × 600): billedet fylder båndet, navy-toning til venstre for læsbarhed */
+.ls-cat-hero--image {
+  position: relative; background-size: cover; background-position: center; min-height: 300px;
+  display: flex; align-items: flex-end;
+}
+.ls-cat-hero--image::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(26,37,67,.85) 0%, rgba(26,37,67,.55) 45%, rgba(26,37,67,.1) 100%);
+}
+.ls-cat-hero--image .ls-cat-hero-content { position: relative; }
+.ls-cat-hero--image::after { display: none; }
+.ls-cat-listing-hero--image {
+  position: relative;
+  background-size: cover;
+  background-position: center;
+  min-height: 320px;
+  display: flex;
+  align-items: flex-end;
+}
+.ls-cat-listing-hero--image::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(26,37,67,.85) 0%, rgba(26,37,67,.55) 45%, rgba(26,37,67,.1) 100%);
+}
+@media (max-width: 640px) { .ls-cat-listing-hero--image { min-height: 220px; } }
 .ls-cat-listing-hero h1 {
   font-family: var(--serif);
   font-size: var(--fs-h1);
@@ -1382,71 +1476,70 @@
   text-transform: uppercase;
 }
 
-/* ── CATEGORY FILTER PANEL (improvement 5) ───────────────────── */
-.ls-cat-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20px;
-  padding: 14px 0 10px;
-  border-bottom: 1px solid var(--line-2);
-  margin-bottom: 20px;
+/* ── KATEGORISIDE: FILTRE I VENSTRE SIDE ─────────────────────────
+   Filtrene vælges pr. kategori i admin → Sortiment → Søgefiltre (lib/shop/facets.ts).
+   Desktop: fast kolonne til venstre. Mobil: skjult bag knappen "Filtrér" som fuldskærmspanel. */
+.ls-catlayout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+  margin-top: 24px;
 }
-.ls-cat-filters-group {
+.ls-filterbar--empty { display: none; }
+.ls-catlayout:has(.ls-filterbar--empty) { grid-template-columns: minmax(0, 1fr); }
+.ls-filterbar { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.ls-filterbar-head, .ls-filterbar-foot { display: none; }
+.ls-filter { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.ls-filter:first-of-type { border-top: 1px solid var(--line); }
+.ls-filter summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.ls-filter summary::-webkit-details-marker { display: none; }
+.ls-filter summary::after { content: "+"; font-weight: 400; font-size: var(--fs-h6); color: var(--ink-3); }
+.ls-filter[open] summary::after { content: "–"; }
+.ls-filter-values { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+.ls-filter-check {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-}
-.ls-cat-filters-label {
+  padding: 4px 0;
   font-size: var(--fs-small);
-  font-weight: 700;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-  white-space: nowrap;
-}
-.ls-cat-filter-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-small);
-  font-weight: 600;
   color: var(--ink);
   cursor: pointer;
   user-select: none;
 }
-.ls-cat-filter-toggle input[type="checkbox"] {
-  accent-color: var(--navy);
-  width: 15px;
-  height: 15px;
-  cursor: pointer;
-}
-.ls-cat-brand-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.ls-cat-brand-chip {
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 0;
-  border: 1px solid var(--line);
-  background: var(--card);
+.ls-filter > .ls-filter-check { margin-top: 10px; }
+.ls-filter-check input { accent-color: var(--navy); width: 16px; height: 16px; margin: 0; cursor: pointer; flex: none; }
+.ls-filter-check-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ls-filter-count { color: var(--ink-3); font-size: var(--fs-small); }
+.ls-filter-check.is-empty { color: var(--ink-3); cursor: default; opacity: .55; }
+.ls-filter-more {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
   font-family: var(--sans);
   font-size: var(--fs-small);
   font-weight: 600;
-  color: var(--ink-2);
+  color: var(--ink);
+  text-decoration: underline;
   cursor: pointer;
-  transition: border-color .15s, background .15s, color .15s;
-  white-space: nowrap;
 }
-.ls-cat-brand-chip:hover  { border-color: var(--navy); color: var(--navy); }
-.ls-cat-brand-chip.active { border-color: var(--navy); background: var(--navy); color: #fff; }
-.ls-cat-price-inputs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.ls-cat-price-input {
-  width: 90px;
-  height: 34px;
+.ls-filter-price { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: var(--fs-small); color: var(--ink-3); }
+.ls-filter-price input {
+  width: 0;
+  flex: 1;
+  height: 36px;
   border: 1px solid var(--line);
   border-radius: 0;
   background: var(--card);
@@ -1455,25 +1548,83 @@
   color: var(--ink);
   padding: 0 8px;
   outline: none;
-  transition: border-color .15s;
 }
-.ls-cat-price-input:focus { border-color: var(--navy); }
-.ls-cat-price-sep { font-size: var(--fs-small); color: var(--ink-3); }
-.ls-cat-filter-reset {
+.ls-filter-price input:focus { border-color: var(--navy); }
+
+.ls-cat-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line-2);
+}
+.ls-cat-toolbar-count { font-size: var(--fs-small); font-weight: 600; color: var(--ink-3); }
+.ls-cat-toolbar-sort {
   margin-left: auto;
-  height: 34px;
-  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-small);
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ls-filter-toggle { display: none; }
+
+.ls-active-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+.ls-active-filter, .ls-active-filter-clear {
+  height: 32px;
+  padding: 0 10px;
   border-radius: 0;
-  border: 1px solid var(--line);
-  background: none;
   font-family: var(--sans);
   font-size: var(--fs-small);
   font-weight: 600;
-  color: var(--ink-3);
   cursor: pointer;
-  transition: border-color .15s, color .15s;
 }
-.ls-cat-filter-reset:hover { border-color: var(--navy); color: var(--navy); }
+.ls-active-filter { border: 1px solid var(--navy); background: var(--navy); color: var(--kmb-white); }
+.ls-active-filter span { margin-left: 4px; opacity: .8; }
+.ls-active-filter-clear { border: 1px solid var(--line); background: none; color: var(--ink-3); }
+.ls-active-filter-clear:hover { border-color: var(--navy); color: var(--navy); }
+
+@media (max-width: 900px) {
+  .ls-catlayout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ls-filter-toggle { display: inline-flex; padding: 10px 16px; }
+  .ls-filterbar { display: none; }
+  .ls-filterbar.is-open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    max-height: none;
+    background: var(--kmb-white);
+    padding: 0 16px 96px;
+  }
+  .ls-filterbar.is-open .ls-filterbar-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: sticky;
+    top: 0;
+    background: var(--kmb-white);
+    padding: 16px 0;
+    font-family: var(--serif);
+    font-size: var(--fs-h4);
+    color: var(--ink);
+    z-index: 1;
+  }
+  .ls-filterbar-head button { border: 0; background: none; font-size: var(--fs-h5); color: var(--ink); cursor: pointer; padding: 4px 8px; }
+  .ls-filterbar.is-open .ls-filterbar-foot {
+    display: block;
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    padding: 12px 16px;
+    background: var(--kmb-white);
+    border-top: 1px solid var(--line);
+  }
+  .ls-filterbar-foot .ls-btn { width: 100%; }
+}
 
 /* pagination gap ellipsis */
 .ls-pagination-gap {
@@ -1660,6 +1811,24 @@
 .ls-boattile-cats { margin-top: 8px; font-size: var(--fs-small); opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ls-boattile-count { margin-top: 12px; font-size: var(--fs-small); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 @media (max-width: 640px) { .ls-boattile { padding: 18px 16px; min-height: 0; } .ls-boattile-icon { font-size: 42px; } }
+/* Billedknap: bådtypens billede (Sortiment → Bådtyper) som baggrund, navy toning nedefra, tekst hvid */
+.ls-boattile--image,
+.ls-boattile--image.ls-boattile--motorbaad {
+  position: relative; overflow: hidden; align-items: flex-end; min-height: 280px;
+  background-color: var(--navy); background-size: cover; background-position: center;
+  border-color: var(--navy); color: var(--kmb-white);
+}
+.ls-boattile--image::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(0deg, rgba(26,37,67,.9) 0%, rgba(26,37,67,.5) 50%, rgba(26,37,67,.05) 100%);
+  transition: background .2s;
+}
+.ls-boattile--image:hover,
+.ls-boattile--image.ls-boattile--motorbaad:hover { background-color: var(--navy); color: var(--kmb-white); border-color: var(--navy); }
+.ls-boattile--image:hover::before { background: linear-gradient(0deg, rgba(26,37,67,.95) 0%, rgba(26,37,67,.7) 60%, rgba(26,37,67,.35) 100%); }
+.ls-boattile--image .ls-boattile-body { position: relative; }
+.ls-boattile--image .ls-boattile-count { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 640px) { .ls-boattile--image { min-height: 200px; } }
 
 /* ── MIN BÅD-OPFORDRING ──────────────────────────────────────── */
 .ls-boatprompt {
@@ -1761,21 +1930,3 @@
 .ls-deal-total strong { font-size: var(--fs-h5); color: var(--navy); }
 .ls-deal .ls-btn { align-self: flex-start; margin-top: 4px; }
 .ls-deal-note { font-size: var(--fs-small) !important; color: var(--ink-3) !important; }
-/* ── KATEGORIFLISE MED FOTO (som kronborgmarinebaadudstyr.dk, men kantet) ── */
-.ls-cattile-photo {
-  position: relative; display: block; aspect-ratio: 1 / 1.05; overflow: hidden;
-  background: var(--paper); box-shadow: var(--sh-card); text-decoration: none; color: var(--ink);
-}
-.ls-cattile-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .4s ease; }
-.ls-cattile-photo:hover img { transform: scale(1.04); }
-.ls-cattile-photo-label {
-  position: absolute; left: 10px; right: 10px; bottom: 10px;
-  background: rgba(255,255,255,.88); padding: 8px 10px 9px; text-align: center;
-  display: flex; flex-direction: column; gap: 2px;
-}
-.ls-cattile-photo-name {
-  font-family: var(--serif); font-weight: 700; font-size: var(--fs-small); letter-spacing: 1px; text-transform: uppercase; line-height: 1.3;
-}
-.ls-cattile-photo-count { font-size: var(--fs-small); color: var(--ink-3); }
-.ls-cattile-photo:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .ls-cattile-photo img { transition: none; } }

@@ -8,7 +8,7 @@ import { WishlistBtn } from './_wishlist-btn'
 import { ProductCard } from '../../_product-card'
 import { AdminEdit } from './_admin-edit'
 import { getCurrentAdmin } from '@/lib/admin-auth'
-import { slugify } from '@/lib/shop/categories'
+import { getCategoryTree, slugify } from '@/lib/shop/categories'
 import { getAttrOrder } from '@/lib/shop/variant-order'
 import { sortVariantsByAttributes } from '@/lib/variant-attributes'
 import { splitOutlet, attrLabel } from '@/lib/shop/variant-pricing'
@@ -151,7 +151,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const [{ id }, { variant: variantParam }] = await Promise.all([params, searchParams])
 
   // Produkt, varianter, admin-tjek og variant-rækkefølgen (Sortiment → Variant-egenskaber) hentes samtidig
-  const [p, rawVariants, admin, attrOrder] = await Promise.all([getProduct(id), getVariants(id), getCurrentAdmin(), getAttrOrder()])
+  const [p, rawVariants, admin, attrOrder, tree] = await Promise.all([getProduct(id), getVariants(id), getCurrentAdmin(), getAttrOrder(), getCategoryTree()])
   const variants = sortVariantsByAttributes(rawVariants, attrOrder)
 
   if (!p) {
@@ -170,6 +170,9 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const primaryImage = images[0]?.url
   const cats = (p.categories as string[] | null) ?? []
   const firstCat = cats[0]
+  // Brødkrumme: kategori → underkategori (hvis produktets næste kategori er en underkategori af den første)
+  const treeCat = tree.find(c => c.name.toLowerCase() === firstCat?.toLowerCase())
+  const subCat = treeCat?.subcategories.find(s => cats.slice(1).some(c => c.toLowerCase() === s.name.toLowerCase()))
 
 
   function fmtPrice(n: number) {
@@ -223,6 +226,12 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           <>
             <Link href={`/kategorier/${slugify(firstCat)}`}>{firstCat}</Link>
             <span>/</span>
+            {treeCat && subCat && (
+              <>
+                <Link href={`/kategorier/${treeCat.slug}/${subCat.slug}`}>{subCat.name}</Link>
+                <span>/</span>
+              </>
+            )}
           </>
         )}
         <span style={{ color: 'var(--ink)' }}>{title}</span>

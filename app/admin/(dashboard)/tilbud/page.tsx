@@ -5,6 +5,8 @@ import { getCurrentAdmin } from '@/lib/admin-auth'
 import { createServiceClient } from '@/lib/supabase/server'
 import { campaignCompliance, type CampaignCompliance } from '@/lib/shop/offers'
 import { CreateCampaign } from './_create-campaign'
+import { FrontpageBanner, type BannerFields } from './_frontpage-banner'
+import { todayDk } from '@/lib/shop/offers'
 
 export const dynamic = 'force-dynamic'
 
@@ -50,12 +52,18 @@ type DealCampaign = { id: string; name: string; type: string | null; record_type
 
 export default async function OffersPage({ searchParams }: { searchParams: Promise<{ fejl?: string; gemt?: string }> }) {
   const sp = await searchParams
-  const [campaigns, { data: dealRows }] = await Promise.all([
+  const [campaigns, { data: dealRows }, bannerRes] = await Promise.all([
     campaignCompliance(),
     createServiceClient().from('campaigns')
       .select('id, name, type, record_type, status, is_active, discount_type, discount_value, discount_pct, bundle_qty, kit_price, start_date, end_date, starts_at, ends_at, campaign_products ( product_id )')
       .or('type.in.(bundle_qty,bundle_kit),record_type.eq.bundle').order('created_at', { ascending: false }).limit(50),
+    // Forsidens banner (migration 080) — læses for sig, så siden virker uden migrationen
+    createServiceClient().from('campaigns').select('id, show_on_frontpage, banner_text, banner_image_url').limit(1000),
   ])
+  const bannerMissing = !!bannerRes.error
+  const banners = new Map(((bannerRes.data ?? []) as ({ id: string } & BannerFields)[]).map(b => [b.id, b]))
+  const bannerOf = (id: string): BannerFields => banners.get(id) ?? { show_on_frontpage: false, banner_text: null, banner_image_url: null }
+  const today = todayDk()
   // Sæt fra den gamle Bundler-side vises som sæt; deres status er is_active
   const deals = ((dealRows ?? []) as DealCampaign[]).map(d => d.record_type === 'bundle' ? {
     ...d, type: 'bundle_kit', kind: 'bundle', status: d.is_active === false ? 'draft' : 'active',
@@ -87,6 +95,11 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
 
       <CreateCampaign />
 
+      {bannerMissing && (
+        <div className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-4 py-2">
+          Kør migration <code>080_frontpage_banners.sql</code> i Supabase for at kunne vise kampagner på forsiden (flueben &quot;Vis på forsiden&quot;).
+        </div>
+      )}
       {sp.fejl && <div className="text-sm bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-2">{sp.fejl}</div>}
       {sp.gemt && <div className="text-sm bg-green-50 border border-green-200 text-green-800 rounded-lg px-4 py-2">Kampagnen er gemt — se herunder, om varerne vises.</div>}
 
@@ -121,6 +134,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
               </label>
               <button className="px-3 py-1.5 bg-gray-900 text-white rounded-md text-sm">Gem</button>
             </form>
+            {!bannerMissing && <FrontpageBanner id={c.id} initial={bannerOf(c.id)} live={c.state === 'aktiv' && shown > 0} />}
             {c.rows.length > 0 && (
               <table className="w-full text-sm">
                 <thead className="text-xs text-gray-500 text-left bg-gray-50">
@@ -206,6 +220,8 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
             </label>
             <button className="px-3 py-1.5 bg-gray-900 text-white rounded-md text-sm">Gem</button>
           </form>
+          {!bannerMissing && <FrontpageBanner id={d.id} initial={bannerOf(d.id)}
+            live={d.status === 'active' && !!d.start_date && d.start_date <= today && (!d.end_date || d.end_date >= today) && d.campaign_products.length > 0} />}
         </section>
       ))}
     </div>

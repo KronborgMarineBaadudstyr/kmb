@@ -195,6 +195,10 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   const { error } = res
   const orders = res.data as unknown as OrderListRow[] | null
 
+  // Åbne ordrer der skal pakkes (Ny / Under behandling) — til knappen "Plukliste og pakkesedler"
+  const { count: toPack } = await createServiceClient().from('orders').select('id', { count: 'exact', head: true })
+    .in('status', ['pending', 'processing']).neq('source', 'pos')
+
   // Refusioner (payment_events 'refunded') for online-betalte ordrer på siden: historik + om fragten er refunderet
   type RefundEvent = { order_id: string; created_at: string; data: { amount?: number; shipping?: boolean; reason?: string | null; by?: string; lines?: { name: string; qty: number }[] } | null }
   const onlineIds = (orders ?? []).filter(o => o.payment_provider === 'swedbankpay').map(o => o.id)
@@ -219,6 +223,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           </p>
         </div>
         <nav className="flex gap-1.5 text-sm flex-wrap">
+          {!pos && (toPack ?? 0) > 0 && (
+            <a href="/admin/udskriv" target="_blank" rel="noopener"
+              title="Plukliste over alle varer på åbne ordrer (Ny og Under behandling) + én pakkeseddel pr. ordre — udskrives på A4"
+              className="px-3 py-1.5 rounded-md border border-gray-900 text-gray-900 hover:bg-gray-900 hover:text-white mr-2">
+              🖨 Plukliste og pakkesedler ({toPack})
+            </a>
+          )}
           <a href={pos ? '/admin/orders?kilde=pos' : '/admin/orders'} className={`px-3 py-1.5 rounded-md border ${!status ? 'bg-gray-900 text-white border-gray-900' : 'border-gray-300 text-gray-600 hover:border-gray-400'}`}>Alle</a>
           {Object.entries(STATUSES).map(([k, s]) => (
             <a key={k} href={`/admin/orders?status=${k}${pos ? '&kilde=pos' : ''}`}
@@ -303,6 +314,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                   )}
                   {o.customer_note && (
                     <p className="text-xs bg-yellow-50 border border-yellow-200 rounded p-2 text-yellow-900 whitespace-pre-wrap">{o.customer_note}</p>
+                  )}
+
+                  {o.source !== 'pos' && (
+                    <a href={`/admin/udskriv?ordrer=${o.id}&vis=pakkesedler`} target="_blank" rel="noopener"
+                      className={`${btn} block text-center border border-gray-300 text-gray-700 hover:bg-gray-50`}>
+                      🖨 Udskriv pakkeseddel
+                    </a>
                   )}
 
                   {isPickup && open && (

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import { ImportFlow } from '../_import-flow'
+import { HelpBox } from '../_help'
 import Link from 'next/link'
 
 type AutoAction = {
@@ -90,6 +91,11 @@ export default function AutoLogPage() {
         <p className="text-sm text-gray-500 mt-0.5">
           Hvad systemet selv har gjort (fx oprettet eller tilknyttet varer automatisk) — {total.toLocaleString('da-DK')} poster i alt
         </p>
+        <HelpBox className="mt-2 max-w-3xl">
+          <p>Når pipelinen kører, gør den nogle ting uden at spørge: den kobler leverandørvarer til produkter, vi allerede har (<strong>Matchet til eksisterende</strong>), og opretter produkter, når den er sikker (<strong>Ny oprettet</strong>). Alt det står her, så du kan tjekke efter.</p>
+          <p>Ser du noget forkert, tryk <strong>Fortryd</strong> — så fjernes koblingen (et automatisk oprettet produkt arkiveres), og leverandørvaren lægges tilbage i Nye varer, så du kan træffe valget selv. Tallet ved et match er, hvor ens navnene var (1,00 = helt ens).</p>
+          <p>Du behøver ikke gennemgå alt — kig efter varer, der ser mærkelige ud, eller søg på en bestemt vare.</p>
+        </HelpBox>
       </div>
 
       {/* Filters */}

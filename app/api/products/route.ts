@@ -12,8 +12,10 @@ export async function GET(request: Request) {
   if (url.searchParams.get('shop') !== '1') { const denied = await requireAdmin(); if (denied) return denied }   // shop=1 er offentlig (se middleware.ts)
   const search     = url.searchParams.get('search')      || ''
   const status     = url.searchParams.get('status')      || ''
-  const category   = url.searchParams.get('category')    || ''
+  const categories = url.searchParams.getAll('category').filter(Boolean)   // flere = alle skal passe (kategori + underkategori)
   const supplierId = url.searchParams.get('supplier_id') || ''
+  // ids=a,b,c: netop disse produkter (kategorisidens filtre finder og sorterer varerne selv — lib/shop/facets.ts)
+  const ids        = (url.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 100)
   const brand      = url.searchParams.get('brand')       || ''
   const inStock    = url.searchParams.get('in_stock')    === '1'
   const minPrice   = url.searchParams.get('min_price')   || ''
@@ -147,7 +149,7 @@ export async function GET(request: Request) {
       .not('status', 'eq', 'rejected')
       .is('variant_of_product_id', null)
   }
-  if (category)           query = query.contains('categories', [category])
+  if (categories.length)  query = query.contains('categories', categories)
   if (boatType === 'sejlbåd' || boatType === 'motorbåd') {
     const other = boatType === 'sejlbåd' ? 'motorbåd' : 'sejlbåd'
     query = query.or(`boat_type.is.null,boat_type.neq.{${other}}`)
@@ -157,6 +159,7 @@ export async function GET(request: Request) {
   if (minPrice)           query = query.gte('sales_price', parseFloat(minPrice))
   if (maxPrice)           query = query.lte('sales_price', parseFloat(maxPrice))
   if (supplierProductIds) query = query.in('id', supplierProductIds)
+  if (ids.length)         query = query.in('id', ids)
 
   const { data, error, count } = await query
 

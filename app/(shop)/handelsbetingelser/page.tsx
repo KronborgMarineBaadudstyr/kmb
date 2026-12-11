@@ -61,7 +61,7 @@ export default async function TermsPage() {
 
       <h2>4. Betaling</h2>
       <p>
-        De mulige betalingsformer vises i kassen. Online betaling (kort og MobilePay) sker via Swedbank Pay — vi ser aldrig dit fulde kortnummer.
+        De mulige betalingsformer vises i kassen. Online betaling (kort, MobilePay, Apple Pay og Google Pay) sker via Swedbank Pay — vi ser aldrig dit fulde kortnummer.
         Beløbet reserveres, når du bestiller, og trækkes først, når varerne afsendes eller udleveres. Vælger du <strong>betal ved afhentning</strong>,
         betaler du i butikken, når du henter varerne.
       </p>

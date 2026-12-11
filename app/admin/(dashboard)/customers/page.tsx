@@ -60,13 +60,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
   const cardsByUser = new Map<string, CardRow[]>()
   for (const c of (cardRows ?? []) as CardRow[]) cardsByUser.set(c.shop_user_id, [...(cardsByUser.get(c.shop_user_id) ?? []), c])
 
-  const stats = new Map<string, { count: number; last: string | null; known: boolean }>()
+  const stats = new Map<string, { count: number; last: string | null }>()
   for (const o of (orders ?? []) as OrderRow[]) {
     if (['cancelled', 'refunded'].includes(o.status)) continue
-    const s = stats.get(o.shop_user_id) ?? { count: 0, last: null, known: false }
+    const s = stats.get(o.shop_user_id) ?? { count: 0, last: null }
     s.count++
     if (!s.last || o.ordered_at > s.last) s.last = o.ordered_at
-    if (o.status === 'completed' || o.source !== 'webshop') s.known = true
     stats.set(o.shop_user_id, s)
   }
 
@@ -156,9 +155,9 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
               <tr><td colSpan={6} className="px-4 py-10 text-center text-gray-400">{term ? 'Ingen kunder matcher' : 'Ingen kunder endnu'}</td></tr>
             )}
             {((users ?? []) as User[]).map(u => {
-              const s       = stats.get(u.id) ?? { count: 0, last: null, known: false }
+              const s       = stats.get(u.id) ?? { count: 0, last: null }
               const current = u.pay_at_pickup_allowed === null ? 'auto' : u.pay_at_pickup_allowed ? 'yes' : 'no'
-              const allowed = u.pay_at_pickup_allowed ?? s.known
+              const allowed = u.pay_at_pickup_allowed !== false
               return (
                 <tr key={u.id}>
                   <td className="px-4 py-2">
@@ -172,7 +171,7 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                     <form action={setPayAtPickup} className="flex items-center gap-2">
                       <input type="hidden" name="id" value={u.id} />
                       <select name="value" defaultValue={current} className="px-2 py-1 text-sm border border-gray-300 rounded-md">
-                        <option value="auto">Automatisk ({s.known ? 'ja' : 'nej'})</option>
+                        <option value="auto">Automatisk (ja)</option>
                         <option value="yes">Altid</option>
                         <option value="no">Aldrig</option>
                       </select>

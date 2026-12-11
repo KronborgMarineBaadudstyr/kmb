@@ -46,7 +46,7 @@ const STEPS: Step[] = [
   { label: 'Kurv + "Gem kurv" med e-mail-link',                                                              status: 'done' },
   { label: 'Kundekonto med login via e-mail-link, ordrehistorik og vedligehold',                            status: 'done' },
   { label: 'Checkout med betal ved afhentning for kendte kunder',                                           status: 'done' },
-  { label: 'Online betaling (Swedbank Pay — kort/MobilePay)',                                               status: 'waiting', note: 'Payee ID + access token under Indstillinger → Betaling' },
+  { label: 'Online betaling (Swedbank Pay — kort/MobilePay/Apple Pay/Google Pay)',                                               status: 'waiting', note: 'Payee ID + access token under Indstillinger → Betaling' },
   { label: 'Handelsbetingelser-side (firmaoplysninger udfyldes under Butiksoplysninger)',                   status: 'done' },
   { label: 'Designguide v5 (farver, skrift, knapper) + produktkort som kronborgmarinebaadudstyr.dk',      status: 'done' },
   { label: 'Tilbud, mængderabat, sæt og restsalg efter reglerne for prismarkedsføring',                    status: 'done' },
@@ -63,13 +63,12 @@ const STEPS: Step[] = [
 
   // ── Lager & indkøb ──
   { group: 'Lager & indkøb',   label: 'Eget lager-justering med årsagskode og log',                         status: 'done' },
-  { label: 'Lagertræk ved salg',                                                                             status: 'progress', note: 'webshop virker — POS afventer admind' },
+  { label: 'Lagertræk ved salg (webshop: reservation, træk, frigivelse)',                                    status: 'done' },
   { label: 'Indkøbsliste pr. leverandør med CSV og markering af bestilte varer',                                                           status: 'done' },
 
   // ── Ordre & forsendelse ──
   { group: 'Ordre & forsendelse', label: 'Ordre-routing (optimal leverandør pr. vare)',                    status: 'progress', note: 'leverandørvalg findes i indkøbslisten' },
-  { label: 'Pakkeliste — plukliste pr. forsendelse',                                                        status: 'todo' },
-  { label: 'PDF-tilbudsgenerator',                                                                           status: 'todo' },
+  { label: 'Plukliste og pakkesedler (Ordrer → udskriv)',                                                 status: 'done' },
 
   // ── Business Intelligence ──
   { group: 'Salg & AI',        label: 'Prishistorik (logges automatisk)',                                    status: 'done' },
@@ -77,9 +76,6 @@ const STEPS: Step[] = [
   { label: 'AI-assistent til salg, prissætning og kampagner (Claude)',                                  status: 'done' },
   { label: 'Pålidelige analyser og prisforslag',                                                         status: 'waiting', note: 'mere salgshistorik — import af gamle ordrer' },
   { label: 'Egen AI-nøgle til butikken i admin',                                                         status: 'done' },
-
-  // ── POS ──
-  { group: 'POS',              label: 'admind POS-integration',                                              status: 'waiting', note: 'API-dokumentation fra admind — eller eget POS (se fremtidsplaner)' },
 ]
 
 // Fremtidsplaner — ikke i gang, tælles ikke med i opsætningsstatus. Opdateres når noget bliver aktuelt.
@@ -93,7 +89,7 @@ const ROADMAP: RoadmapItem[] = [
   },
   {
     title: 'Eget POS-system (kassen i butikken)',
-    why: 'Alternativ til admind: samme varer, priser, tilbud og kunder som webshoppen — ét system.',
+    why: 'Kassen i butikken i samme system som webshoppen: samme varer, priser, tilbud, kunder og lager.',
     parts: [
       'Scan stregkoder med mobil/tablet (kamera) eller Bluetooth-scanner — varen findes via EAN',
       'Kurv med samme prisberegning som shoppen (tilbud, sæt, mængderabat)',
@@ -102,15 +98,17 @@ const ROADMAP: RoadmapItem[] = [
       'Kasserapporter (X/Z), kvittering (print/e-mail), returer og bytte',
       'Lagertræk og kundekobling (telefon/kort) som webshoppen',
     ],
-    blocker: 'beslutning: admind eller eget system — og evt. krav til digital salgsregistrering',
+    blocker: 'afklares først: er butikken omfattet af Skattestyrelsens krav til digital salgsregistrering',
   },
   {
-    title: 'Restordre-info fra leverandører',
-    why: 'Negativt lager hos leverandøren (fx Engholm) betyder kø — kan vises på Indkøb som længere leveringstid.',
-  },
-  {
-    title: 'Pakkeliste og PDF-tilbud',
-    why: 'Plukliste pr. forsendelse og tilbud som PDF til kunder.',
+    title: 'Kampagnekataloger som PDF',
+    why: 'Et katalog ud fra en kampagne på Tilbud & kampagner — kampagnens varer med billeder, priser og tilbudsperiode — til tryk eller til at udgive digitalt.',
+    parts: [
+      'Bygges på kampagnemodulet: samme varer, tilbudsregler (førpris, periode) og billeder som shoppen',
+      'Trykklar PDF (sidestørrelse, beskæring, høj opløsning) og en let udgave til nettet/nyhedsbrev',
+      'Layout efter designguiden: forside, sider pr. kategori, kampagnens bannertekst og -billede',
+    ],
+    blocker: 'større opgave — tages senere',
   },
 ]
 

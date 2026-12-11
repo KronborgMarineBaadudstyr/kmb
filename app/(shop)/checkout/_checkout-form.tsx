@@ -17,10 +17,13 @@ const LOGIN_HREF = '/konto?next=/checkout'
 export function CheckoutForm({ account, onlineAvailable }: { account: Account; onlineAvailable: boolean }) {
   const { items, total, count, ready, remove, setPrice } = useCart()
   const canPickupPay = !!account?.payAtPickup
+  // Uden login kan man vælge betal ved afhentning — knappen sender en så til login først
+  const pickupSelectable = !account || canPickupPay
+  const needsLogin = !account
   const [form,      setForm]      = useState<Form>({ ...EMPTY, ...account?.defaults })
   const [payment,   setPayment]   = useState<PaymentMethod | null>(
-    onlineAvailable ? 'online' : canPickupPay ? 'pickup' : null)
-  const [method,    setMethod]    = useState<ShippingMethod>(canPickupPay && !onlineAvailable ? 'pickup' : 'delivery')
+    onlineAvailable ? 'online' : pickupSelectable ? 'pickup' : null)
+  const [method,    setMethod]    = useState<ShippingMethod>(pickupSelectable && !onlineAvailable ? 'pickup' : 'delivery')
   const [marketing, setMarketing] = useState(false)
   const [terms,     setTerms]     = useState(false)
   const [busy,      setBusy]      = useState(false)
@@ -35,6 +38,12 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
   function choosePayment(p: PaymentMethod) {
     setPayment(p)
     if (p === 'pickup') setMethod('pickup')
+  }
+
+  function chooseShipping(m: ShippingMethod) {
+    setMethod(m)
+    // Afhentning valgt og ingen betaling endnu → betal ved afhentning, så knappen virker
+    if (m === 'pickup' && !payment && pickupSelectable) setPayment('pickup')
   }
 
   async function submit(e: React.FormEvent) {
@@ -77,10 +86,10 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
 
   const needsAddress = method === 'delivery'
   const pickupHint = !account
-    ? <>For kunder der har handlet hos os før — <Link href={LOGIN_HREF}>log ind</Link></>
+    ? <>{PAYMENT_METHODS.pickup.description} — kræver <Link href={LOGIN_HREF}>login</Link> med e-mail eller telefon</>
     : canPickupPay
       ? PAYMENT_METHODS.pickup.description
-      : 'For kunder der har handlet hos os før'
+      : 'Ikke muligt for din konto — kontakt butikken'
 
   return (
     <>
@@ -91,7 +100,7 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
 
       {!account && (
         <div className="ls-checkout-login">
-          <span>Har du handlet hos os før? Log ind, så udfylder vi dine oplysninger, og du kan betale ved afhentning.</span>
+          <span>Log ind med e-mail eller telefon, så udfylder vi dine oplysninger, og du kan betale ved afhentning.</span>
           <Link href={LOGIN_HREF} className="ls-checkout-login-btn">Log ind</Link>
         </div>
       )}
@@ -118,7 +127,7 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
           <fieldset className="ls-checkout-section">
             <legend>Betaling</legend>
             {(['online', 'pickup'] as PaymentMethod[]).map(p => {
-              const enabled = p === 'online' ? onlineAvailable : canPickupPay
+              const enabled = p === 'online' ? onlineAvailable : pickupSelectable
               return (
                 <label key={p} className={`ls-ship-option${payment === p ? ' active' : ''}${enabled ? '' : ' disabled'}`}>
                   <input type="radio" name="payment" checked={payment === p} disabled={!enabled}
@@ -141,7 +150,7 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
               return (
                 <label key={m} className={`ls-ship-option${method === m ? ' active' : ''}${locked ? ' disabled' : ''}`}>
                   <input type="radio" name="shipping" checked={method === m} disabled={locked}
-                    onChange={() => setMethod(m)} />
+                    onChange={() => chooseShipping(m)} />
                   <span className="ls-ship-option-text">
                     <strong>{SHIPPING_METHODS[m].label}</strong>
                     <small>{locked ? 'Ikke muligt ved betaling ved afhentning' : SHIPPING_METHODS[m].description}</small>
@@ -219,22 +228,28 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
 
           {error && <p className="ls-checkout-error" role="alert">{error}</p>}
 
+          {payment === 'pickup' && needsLogin ? (
+            // Login først — formularens påkrævede felter skal ikke stoppe turen til login
+            <Link href={LOGIN_HREF} className="ls-checkout-btn">Log ind og bestil →</Link>
+          ) : (
           <button type="submit" className="ls-checkout-btn" disabled={busy || !payment}>
             {busy ? 'Opretter ordre…'
-              : payment === 'pickup' ? 'Bestil til afhentning →'
+              : payment === 'pickup' ? 'Bestil ordre →'
               : payment === 'online' ? 'Gå til betaling →'
               : 'Vælg betaling'}
           </button>
+          )}
           {!payment && (
             <p className="ls-checkout-paynote">
               Online betaling åbner snart.{' '}
-              {!account
-                ? <>Har du handlet hos os før, kan du <Link href={LOGIN_HREF}>logge ind</Link> og betale ved afhentning.</>
-                : 'Kontakt butikken, hvis du vil bestille nu.'}
+              Kontakt butikken, hvis du vil bestille nu.
             </p>
           )}
           {payment === 'pickup' && (
-            <p className="ls-checkout-paynote">Du betaler i butikken, når du henter varerne. Vi sender en mail, når de er klar.</p>
+            <p className="ls-checkout-paynote">
+              {needsLogin && 'Vi sender dig et login-link — din kurv bliver liggende. '}
+              Du betaler i butikken, når du henter varerne. Vi sender en mail, når de er klar.
+            </p>
           )}
         </aside>
       </form>

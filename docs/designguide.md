@@ -80,6 +80,8 @@ Afledte toner (ikke i guiden, men nødvendige): `--ink-2` / `--ink-3` (navy-tone
 
 **Kategorifliser med foto:** `ls-cattile-photo` — billedet fylder flisen (1:1,05), navnet i Playfair 14 px versaler på hvid etiket (88 %) nederst, let skygge, 0 px hjørner. Uden billede: ikon-flise.
 
+**Kategoriknapper med fold-ud** (`_category-grid.tsx`): knap med navnet (`ls-catbtn`) og en lille pil, når kategorien har underkategorier. Klik åbner `ls-catpanel` under rækken: mist-flade med 2 px navy topkant og pil op mod knappen, underkategorier i kolonner (navn fed navy, antal i `--ink-3`), "Se alt i … →" som lille understreget link (`ls-catpanel-all`, ikke knap — skal ikke dominere) og "Luk". Den åbne knap står i hover-tilstand.
+
 **Sektionsbånd:** mist-båndet har god luft (88 px top / 80 px bund på desktop).
 
 **Ikke overtaget (endnu):** sitets hvide topbjælke med logo og rund søgning over en navy menulinje, kategorifliser med foto og hvid etiket, og sidefod med fire kolonner (Playfair 20 px overskrifter) + mørk bundlinje (#101218).

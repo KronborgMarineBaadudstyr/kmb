@@ -2,7 +2,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 
 // Delvise kortnumre som reference til kunden (migration 068). Gemmer aldrig det fulde kortnummer:
 // kun sidste 4 cifre + evt. de første 6–8 (kortudsteder), korttype og udløb.
-// Kilder: 'manual' (indtastet ved afhentning), 'pos' (admind — når integrationen findes), 'online' (Swedbank Pay).
+// Kilder: 'manual' (indtastet ved afhentning), 'pos' (kassen — eget POS, når det findes), 'online' (Swedbank Pay).
 
 export type CardRef = { last4: string; bin?: string | null; brand?: string | null; expiry?: string | null }
 export type CardSource = 'pos' | 'online' | 'manual'

@@ -3,6 +3,13 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { ProductCard } from './_product-card'
 import { BOATS, getBoatCategories, type BoatSlug } from '@/lib/shop/boat-types'
 import { FREE_SHIPPING_THRESHOLD } from '@/lib/shop/shipping'
+import { getCategoryTree, gridCategories } from '@/lib/shop/categories'
+import { pickFrontpageBanner, KIND_LABEL, type Banner } from '@/lib/shop/banners'
+import { CategoryGrid } from './_category-grid'
+import { getBoatImages } from '@/lib/shop/boat-settings'
+import { siteGateEnabled } from '@/lib/site-gate'
+
+const TOP_CATEGORIES = 8   // kategoriknapper under "Hvilken båd har du?" (flest varer først)
 
 export const dynamic = 'force-dynamic'
 
@@ -17,9 +24,10 @@ async function getHomeData() {
     .not('status', 'eq', 'rejected')
 
   // Indgange: Sejlbåd / Motorbåd med antal kategorier
+  const images = await getBoatImages()
   const boats = await Promise.all((Object.keys(BOATS) as BoatSlug[]).map(async slug => {
     const cats = await getBoatCategories(slug)
-    return { slug, ...BOATS[slug], categories: cats.length, top: cats.slice(0, 4).map(c => c.name) }
+    return { slug, ...BOATS[slug], image: images[slug], categories: cats.length, top: cats.slice(0, 4).map(c => c.name) }
   }))
 
   // Newest products
@@ -43,16 +51,20 @@ async function getHomeData() {
 
   const total = totalCount ?? 0
 
-  return { boats, newest: newest ?? [], priced: priced ?? [], total }
+  const [tree, banner] = await Promise.all([getCategoryTree(), pickFrontpageBanner()])
+  const topCategories = tree.filter(c => c.count > 0).sort((a, b) => b.count - a.count).slice(0, TOP_CATEGORIES)
+
+  return { boats, newest: newest ?? [], priced: priced ?? [], total, topCategories, banner }
 }
 
 export default async function HomePage() {
-  const { boats, newest, priced, total } = await getHomeData()
+  const { boats, newest, priced, total, topCategories, banner } = await getHomeData()
+  const showDummy = !banner && siteGateEnabled()
 
   return (
     <>
       {/* Hero */}
-      <div className="ls-hero">
+      <div className={`ls-hero${banner || showDummy ? ' ls-hero--split' : ''}`}>
         {/* Dekorativ geometri */}
         <div className="ls-hero-deco" aria-hidden="true">
           <div className="ls-hero-deco-circle ls-hero-deco-circle--1" />
@@ -80,6 +92,10 @@ export default async function HomePage() {
             <span>✓ 14 dages fortrydelsesret</span>
           </div>
         </div>
+
+        {/* Kampagne-banner til højre — én ad gangen, ny ved hver visning (Tilbud & kampagner → "Vis på forsiden").
+            Før lancering (kodeord på shoppen) vises et eksempel, når ingen kampagne er sat på forsiden */}
+        {banner ? <HeroBanner banner={banner} /> : showDummy && <DummyBanner />}
       </div>
 
       {/* Vælg bådtype — derunder kategorierne */}
@@ -89,8 +105,9 @@ export default async function HomePage() {
       </div>
       <div className="ls-boatgrid">
         {boats.map(b => (
-          <Link key={b.slug} href={`/${b.slug}`} className={`ls-boattile ls-boattile--${b.slug}`}>
-            <div className="ls-boattile-icon" aria-hidden="true">{b.icon}</div>
+          <Link key={b.slug} href={`/${b.slug}`} className={`ls-boattile ls-boattile--${b.slug}${b.image ? ' ls-boattile--image' : ''}`}
+            style={b.image ? { backgroundImage: `url(${JSON.stringify(b.image)})` } : undefined}>
+            {!b.image && <div className="ls-boattile-icon" aria-hidden="true">{b.icon}</div>}
             <div className="ls-boattile-body">
               <div className="ls-boattile-name">{b.label}</div>
               <div className="ls-boattile-tagline">{b.tagline}</div>
@@ -100,6 +117,11 @@ export default async function HomePage() {
           </Link>
         ))}
       </div>
+
+      {/* De største kategorier som knapper */}
+      {topCategories.length > 0 && (
+        <CategoryGrid categories={gridCategories(topCategories)} style={{ marginTop: 14 }} />
+      )}
 
       {/* Newest */}
       {newest.length > 0 && (
@@ -132,5 +154,34 @@ export default async function HomePage() {
       )}
 
     </>
+  )
+}
+
+const endDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('da-DK', { day: 'numeric', month: 'long' })
+
+// Eksempel til at se layoutet før lancering — forsvinder af sig selv, når kodeordet slås fra (lib/site-gate.ts)
+function DummyBanner() {
+  return (
+    <div className="ls-hero-banner ls-hero-banner--dummy" aria-label="Eksempel på kampagne-banner">
+      <span className="ls-hero-banner-tag">Eksempel</span>
+      <div className="ls-hero-kicker"><span className="ls-hero-kicker-dot" />Tilbud</div>
+      <h2>Forårsklargøring</h2>
+      <p>Bundmaling, polish og pleje til sæsonstart — sæt en kampagne på forsiden under Tilbud &amp; kampagner.</p>
+      <div className="ls-hero-banner-end">Tilbud t.o.m. 30. april</div>
+      <span className="ls-btn-primary">Se kampagnen</span>
+    </div>
+  )
+}
+
+function HeroBanner({ banner }: { banner: Banner }) {
+  return (
+    <Link href={banner.href} className={`ls-hero-banner${banner.image ? ' ls-hero-banner--image' : ''}`}
+      style={banner.image ? { backgroundImage: `url(${JSON.stringify(banner.image)})` } : undefined}>
+      <div className="ls-hero-kicker"><span className="ls-hero-kicker-dot" />{KIND_LABEL[banner.kind]}</div>
+      <h2>{banner.name}</h2>
+      {banner.text && <p>{banner.text}</p>}
+      {banner.end_date && <div className="ls-hero-banner-end">{banner.kind === 'offer' ? 'Tilbud' : 'Gælder'} t.o.m. {endDate(banner.end_date)}</div>}
+      <span className="ls-btn-primary">Se kampagnen</span>
+    </Link>
   )
 }
