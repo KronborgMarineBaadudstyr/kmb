@@ -3,6 +3,7 @@ import { importEngholm } from '@/lib/importers/engholm'
 import { importPalby } from '@/lib/importers/palby'
 import { importColumbus } from '@/lib/importers/columbus'
 import { importKapHorn } from '@/lib/importers/kaphorn'
+import { importComstedt } from '@/lib/importers/comstedt'
 import type { PartRunner } from '@/lib/import-chain'
 
 // Opdelte produktimporter og deres cron-ruter. Bruges af /api/cron/continue-imports til at fortsætte kørsler, der står
@@ -12,6 +13,7 @@ export const RESUMABLE: Record<string, { path: string; run: PartRunner }> = {
   'Palby':           { path: '/api/cron/sync-palby-products', run: (onP, ctx) => importPalby(onP, { delta: false, ...ctx }) },
   'Columbus Marine': { path: '/api/cron/sync-columbus',       run: (onP, ctx) => importColumbus(onP, ctx) },
   'Kap-Horn':        { path: '/api/cron/sync-kaphorn',        run: (onP, ctx) => importKapHorn(onP, ctx) },
+  'Comstedt':        { path: '/api/cron/sync-comstedt',       run: (onP, ctx) => importComstedt(onP, ctx) },
 }
 
 type State = {

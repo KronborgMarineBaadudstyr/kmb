@@ -10,6 +10,8 @@ const ROUTES: Record<string, { supplier: string; kind: 'products' | 'stock' }> =
   '/api/cron/sync-columbus':       { supplier: 'Columbus Marine', kind: 'products' },
   '/api/cron/sync-kaphorn':        { supplier: 'Kap-Horn',        kind: 'products' },
   '/api/cron/sync-kaphorn-stock':  { supplier: 'Kap-Horn',        kind: 'stock' },
+  '/api/cron/sync-comstedt':       { supplier: 'Comstedt',        kind: 'products' },
+  '/api/cron/sync-comstedt-stock': { supplier: 'Comstedt',        kind: 'stock' },
 }
 
 // Cron-ruterne for en leverandør (til "Start automatisk kørsel nu" på Leverandører)
@@ -37,6 +39,7 @@ function describe(cron: string): string {
 
 export function scheduleFor(supplier: string): ScheduleLine[] {
   return (vercel.crons ?? [])
-    .filter(c => ROUTES[c.path]?.supplier === supplier)
-    .map(c => ({ kind: ROUTES[c.path].kind, text: describe(c.schedule) }))
+    // Samme rute flere gange om dagen skelnes med ?slot= (Vercel tillader kun én tid pr. cron-linje på Hobby)
+    .filter(c => ROUTES[c.path.split('?')[0]]?.supplier === supplier)
+    .map(c => ({ kind: ROUTES[c.path.split('?')[0]].kind, text: describe(c.schedule) }))
 }
