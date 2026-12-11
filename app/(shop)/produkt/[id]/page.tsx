@@ -55,16 +55,35 @@ type Variant = {
   sales_price: number | null
   own_stock_quantity: number
   own_stock_reserved: number
+  supplier_name?: string | null   // leverandørens navn for varianten — bruges til valget, når egenskaberne ikke skelner
 }
 
 async function getVariants(id: string): Promise<Variant[]> {
-  const { data } = await createServiceClient()
+  const supabase = createServiceClient()
+  const { data } = await supabase
     .from('product_variants')
     .select('id, internal_variant_sku, attributes, sales_price, own_stock_quantity, own_stock_reserved')
     .eq('product_id', id)
     .eq('status', 'active')
     .order('internal_variant_sku')
-  return (data ?? []) as Variant[]
+  // Egenskaber som [{name, value}] — ældre rækker kan have {navn: værdi} eller null
+  const toAttrs = (a: unknown): Variant['attributes'] =>
+    Array.isArray(a) ? a.filter(x => x?.name && x?.value)
+    : a && typeof a === 'object' ? Object.entries(a as Record<string, unknown>).filter(([, val]) => val != null && val !== '').map(([name, val]) => ({ name, value: String(val) }))
+    : []
+  const variants = ((data ?? []) as Variant[]).map(v => ({ ...v, attributes: toAttrs(v.attributes) }))
+  if (variants.length < 2) return variants
+  // Leverandørnavne pr. variant (foretrukne leverandør først)
+  const { data: sup } = await supabase
+    .from('product_suppliers')
+    .select('variant_id, supplier_product_name, priority')
+    .in('variant_id', variants.map(v => v.id))
+    .order('priority', { ascending: true })
+  const names = new Map<string, string>()
+  for (const r of (sup ?? []) as { variant_id: string; supplier_product_name: string | null }[]) {
+    if (r.supplier_product_name && !names.has(r.variant_id)) names.set(r.variant_id, r.supplier_product_name)
+  }
+  return variants.map(v => ({ ...v, supplier_name: names.get(v.id) ?? null }))
 }
 
 export async function generateMetadata({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ variant?: string }> }): Promise<Metadata> {
