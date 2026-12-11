@@ -4,7 +4,7 @@
 export type PaymentMethod = 'online' | 'pickup'
 
 export const PAYMENT_METHODS: Record<PaymentMethod, { label: string; description: string }> = {
-  online: { label: 'Betal online',           description: 'Kort eller MobilePay' },
+  online: { label: 'Betal online',           description: 'Kort, MobilePay, Apple Pay eller Google Pay' },
   pickup: { label: 'Betal ved afhentning',   description: 'Betal i butikken når du henter varerne' },
 }
 

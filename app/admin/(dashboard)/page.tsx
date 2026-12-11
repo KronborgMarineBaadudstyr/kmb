@@ -46,7 +46,7 @@ const STEPS: Step[] = [
   { label: 'Kurv + "Gem kurv" med e-mail-link',                                                              status: 'done' },
   { label: 'Kundekonto med login via e-mail-link, ordrehistorik og vedligehold',                            status: 'done' },
   { label: 'Checkout med betal ved afhentning for kendte kunder',                                           status: 'done' },
-  { label: 'Online betaling (Swedbank Pay — kort/MobilePay)',                                               status: 'waiting', note: 'Payee ID + access token under Indstillinger → Betaling' },
+  { label: 'Online betaling (Swedbank Pay — kort/MobilePay/Apple Pay/Google Pay)',                                               status: 'waiting', note: 'Payee ID + access token under Indstillinger → Betaling' },
   { label: 'Handelsbetingelser-side (firmaoplysninger udfyldes under Butiksoplysninger)',                   status: 'done' },
   { label: 'Designguide v5 (farver, skrift, knapper) + produktkort som kronborgmarinebaadudstyr.dk',      status: 'done' },
   { label: 'Tilbud, mængderabat, sæt og restsalg efter reglerne for prismarkedsføring',                    status: 'done' },

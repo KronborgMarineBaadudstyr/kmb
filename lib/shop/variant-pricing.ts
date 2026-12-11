@@ -34,5 +34,11 @@ export function splitOutlet<T extends PricedVariant>(variants: T[], basePrice: n
   return { reference, regular, outlet }
 }
 
+// Én aktiv variant er ikke et valg: varen sælges som en almindelig vare (kurvlinje produktId__variantId, variantens pris).
+// Før viste kortet "Vælg variant", og produktsiden en vælger uden noget at vælge imellem.
+export function soleVariant<T>(variants: T[]): T | null {
+  return variants.length === 1 ? variants[0] : null
+}
+
 export const attrLabel = (attributes: { name: string; value: string }[] | null | undefined, fallback = '') =>
   (attributes ?? []).map(a => a.value).filter(Boolean).join(' / ') || fallback

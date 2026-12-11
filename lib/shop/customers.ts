@@ -1,20 +1,12 @@
 import { createServiceClient } from '@/lib/supabase/server'
 
-// "Kendt kunde" = har handlet hos os før: en afsluttet ordre, eller en gammel/importeret ordre
-// (source ≠ webshop) der ikke er annulleret. Admin kan overstyre med pay_at_pickup_allowed.
+// Betal ved afhentning: alle kunder, der er logget ind (e-mail eller telefon er bekræftet ved login).
+// Admin kan spærre (eller udtrykkeligt tillade) en kunde med pay_at_pickup_allowed på /admin/customers.
 export async function payAtPickupEligible(userId: string): Promise<boolean> {
-  const supabase = createServiceClient()
-  const { data: user } = await supabase.from('shop_users')
+  const { data: user } = await createServiceClient().from('shop_users')
     .select('pay_at_pickup_allowed').eq('id', userId).maybeSingle()
   if (!user) return false
-  if (user.pay_at_pickup_allowed !== null) return user.pay_at_pickup_allowed
-
-  const { count } = await supabase.from('orders')
-    .select('id', { count: 'exact', head: true })
-    .eq('shop_user_id', userId)
-    .not('status', 'in', '(cancelled,refunded)')
-    .or('status.eq.completed,source.neq.webshop')
-  return (count ?? 0) > 0
+  return user.pay_at_pickup_allowed !== false
 }
 
 export type ContactDefaults = { name: string; email: string; phone: string; address: string; postcode: string; city: string }

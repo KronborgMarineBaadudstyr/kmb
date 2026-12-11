@@ -13,6 +13,7 @@ type Product = {
   outlet_count?: number
   offer?: { price: number; before: number; end_date: string | null; clearance?: boolean } | null   // tilbud der opfylder reglerne (lib/shop/offers.ts)
   variant_count?: number
+  sole_variant_id?: string | null   // kun én aktiv variant: ingen valg, lægges i kurven direkte
   categories?: string[]
   product_images?: { url: string; is_primary: boolean }[]
   primary_image_url?: string | null
@@ -38,17 +39,19 @@ export function ProductCard({ product: p }: { product: Product }) {
     ?? p.product_images?.find(i => i.is_primary)?.url
     ?? p.product_images?.[0]?.url
 
-  const hasVariants = (p.variant_count ?? 0) > 0
+  const hasVariants = (p.variant_count ?? 0) > 0 && !p.sole_variant_id
   const offer = p.offer ?? null
   const displayPrice = offer?.price ?? p.display_price ?? p.sales_price
 
   function handleAdd(e: React.MouseEvent) {
+    // Varianter vælges på produktsiden: lad klikket gå videre til kortets link.
+    // (preventDefault her blokerede linket, så "Vælg variant" gjorde ingenting.)
+    if (hasVariants) return
     e.preventDefault()
-    if (hasVariants) return // varianter vælges på detaljesiden
     add({
-      id:    p.id,
+      id:    p.sole_variant_id ? `${p.id}__${p.sole_variant_id}` : p.id,   // produktId__variantId → ordren får variantens pris
       name:  p.name,
-      price: offer?.price ?? p.sales_price ?? 0,
+      price: displayPrice ?? 0,
       image: img,
       sku:   p.id,
     })
