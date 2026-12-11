@@ -5,6 +5,7 @@ import { useCart } from '../../_cart'
 import Link from 'next/link'
 import { compareAttrValues, orderAttributeNames, type AttrOrder } from '@/lib/variant-attributes'
 import { attrLabel } from '@/lib/shop/variant-pricing'
+import { attributesDistinguish, variantLabels } from '@/lib/shop/variant-labels'
 
 type Variant = {
   id:                 string
@@ -13,6 +14,7 @@ type Variant = {
   sales_price:        number | null
   own_stock_quantity: number
   own_stock_reserved?: number
+  supplier_name?: string | null
 }
 
 // Ledigt = beholdning minus det, der er reserveret til andre ordrer
@@ -47,14 +49,19 @@ export function VariantPicker({ variants, productId, productName, basePrice, ima
 
   // Group attribute names
   const attrNames = orderAttributeNames([...new Set(variants.flatMap(v => v.attributes.map(a => a.name)))], attrOrder)
+  // Kan egenskaberne ikke skelne varianterne (mangler eller ens), vælges der i stedet på navn — én knap pr. variant
+  const byName = variants.length > 1 && !attributesDistinguish(variants, attrNames)
+  const labels = variantLabels(variants, productName)
 
   // Find variant that matches all current selections
-  const matched = variants.find(v =>
-    attrNames.every(name => {
-      const sel = selections[name]
-      return !sel || v.attributes.some(a => a.name === name && a.value === sel)
-    })
-  ) ?? null
+  const matched = byName
+    ? variants.find(v => v.id === selected) ?? variants[0] ?? null
+    : variants.find(v =>
+        attrNames.every(name => {
+          const sel = selections[name]
+          return !sel || v.attributes.some(a => a.name === name && a.value === sel)
+        })
+      ) ?? null
 
   const offer     = matched ? offers[matched.id] ?? null : null
   const price     = offer?.price ?? matched?.sales_price ?? basePrice
@@ -64,7 +71,7 @@ export function VariantPicker({ variants, productId, productName, basePrice, ima
     if (!matched) return
     add({
       id:    `${productId}__${matched.id}`,
-      name:  `${productName} (${matched.attributes.map(a => a.value).join(', ')})`,
+      name:  labels[matched.id] && labels[matched.id] !== matched.internal_variant_sku ? `${productName} (${labels[matched.id]})` : productName,
       price: price ?? 0,
       image: image ?? undefined,
       sku:   matched.internal_variant_sku,
@@ -75,7 +82,26 @@ export function VariantPicker({ variants, productId, productName, basePrice, ima
 
   return (
     <div className="ls-varpicker">
-      {attrNames.map(attrName => {
+      {byName && (
+        <div className="ls-varpicker-group">
+          <div className="ls-varpicker-label">
+            Udgave
+            {matched && <span className="ls-varpicker-chosen">{labels[matched.id]}</span>}
+          </div>
+          <div className="ls-varpicker-chips">
+            {variants.map(v => (
+              <button
+                key={v.id}
+                className={['ls-varpicker-chip', matched?.id === v.id ? 'active' : '', available(v) > 0 ? '' : 'out'].filter(Boolean).join(' ')}
+                onClick={() => setSelected(v.id)}
+              >
+                {labels[v.id]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!byName && attrNames.map(attrName => {
         const values = ([...new Set(variants.map(v => v.attributes.find(a => a.name === attrName)?.value).filter(Boolean))] as string[])
           .sort((a, b) => compareAttrValues(attrName, a, b, attrOrder))
         return (
