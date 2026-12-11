@@ -13,7 +13,7 @@ import { currentStore } from '@/lib/shop/store-context'
 // udsolgt (ingen tidsgrænse og ingen slutdato krævet). Der må ikke tilføres nye varer; tilbuddet forsvinder, når
 // det ledige egne lager er 0. Førprisen og 30-dagesreglen for normalprisen gælder stadig.
 // Kilde: kampagner af typen 'individual' med status 'active' og start-/slutdato (campaigns + campaign_products).
-// Butikkernes egne kampagner (campaigns.store_id, migration 092) er restsalg af butikkens eget lager: de gælder kun
+// Butikkernes egne kampagner (campaigns.store_id, migration 094) er restsalg af butikkens eget lager: de gælder kun
 // i butikkens udgave af shoppen (lib/shop/store-context.ts), kun mens butikken har ledigt lager, og uden slutdato.
 // Førprisen og 30-dagesreglen gælder også her. En ordre med butikkens pris går altid til butikken.
 
@@ -162,7 +162,7 @@ export async function campaignsForProducts(productIds: string[]): Promise<Map<st
     .eq('campaigns.type', 'individual')
   const BASE = 'id, name, type, discount_type, discount_value, start_date, end_date, status'
   let { data, error } = await query(`${BASE}, store_id`)
-  if (error) ({ data, error } = await query(BASE))          // før migration 092
+  if (error) ({ data, error } = await query(BASE))          // før migration 094
   if (error) { console.error('offers/campaigns:', error.message); return out }
   for (const r of (data ?? []) as unknown as CpRow[]) {
     const c = r.campaigns
@@ -320,7 +320,7 @@ export async function campaignCompliance(now = new Date()): Promise<CampaignComp
     .or(`end_date.is.null,end_date.gte.${since}`)
     .order('start_date', { ascending: false, nullsFirst: true })
   let { data: camps, error } = await query(', store_id')
-  if (error) ({ data: camps, error } = await query(''))      // før migration 092
+  if (error) ({ data: camps, error } = await query(''))      // før migration 094
   if (error) throw new Error(`Kunne ikke læse kampagner: ${error.message}`)
   type C = { id: string; name: string; status: string; discount_type: string; discount_value: number | null
     start_date: string | null; end_date: string | null; store_id?: string | null

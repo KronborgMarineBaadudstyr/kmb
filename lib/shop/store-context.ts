@@ -9,7 +9,7 @@ import type { Store } from '@/lib/stores'
 // I butikkens udgave vises butikkens egne restsalgskampagner, forsiden er butikkens, og sidefoden viser
 // butikkens adresse og åbningstider. Ordrer med butikkens priser går altid til butikken.
 
-import { validStoreSlug, STORE_HEADER } from '@/lib/shop/store-slug'
+import { validStoreSlug, STORE_HEADER, STORE_HOST_HEADER } from '@/lib/shop/store-slug'
 export { STORE_HEADER, STORE_COOKIE, STORE_COOKIE_DAYS, storeSlugFromHost, validStoreSlug } from '@/lib/shop/store-slug'
 
 export const getStoreBySlug = cache(async (slug: string): Promise<Store | null> => {
@@ -25,6 +25,25 @@ export const currentStore = cache(async (): Promise<Store | null> => {
   try { slug = (await headers()).get(STORE_HEADER) } catch { return null }
   return slug ? getStoreBySlug(slug) : null
 })
+
+/** Kommer butikken fra underdomænet (kronborg.lovesailing.dk)? Ellers fra /butik/<slug> (cookie). */
+export async function storeFromHost(): Promise<boolean> {
+  try { return (await headers()).get(STORE_HOST_HEADER) === '1' } catch { return false }
+}
+
+export type StoreBrand = { name: string; slug: string; logo: string | null; home: string; leave: string }
+
+/** Det header og sidefod skal vide om butikken (null = LoveSailing.dk). */
+export async function storeBrand(): Promise<StoreBrand | null> {
+  const s = await currentStore()
+  if (!s) return null
+  const host = await storeFromHost()
+  return {
+    name: s.name, slug: s.slug, logo: s.logo_url ?? null,
+    home: host ? '/' : `/butik/${s.slug}`,
+    leave: host ? `https://${process.env.STORE_BASE_DOMAIN || 'lovesailing.dk'}/` : '/butik/forlad',
+  }
+}
 
 /** Butikkens åbningstider som én linje. */
 export function hoursLine(h: Record<string, string> | null | undefined): string {

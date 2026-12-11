@@ -28,6 +28,7 @@ export type Store = {
   commission_fixed_per_order: number
   commission_fixed_monthly: number
   sort_order: number
+  logo_url?: string | null      // migration 094
 }
 
 export type StockField = 'own_stock_quantity' | 'own_stock_reserved'

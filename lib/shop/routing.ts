@@ -7,7 +7,7 @@ import {
 } from '@/lib/shop/store-routing'
 
 // Databasesiden af routingen (reglerne står i lib/shop/store-routing.ts).
-// Kundens placering = postnummerets midtpunkt (postal_codes, migration 092). Butikker uden koordinater
+// Kundens placering = postnummerets midtpunkt (postal_codes, migration 094). Butikker uden koordinater
 // bruger deres eget postnummers midtpunkt.
 
 export const LOCATION_COOKIE = 'ls_loc'

@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { getCurrentAdmin } from '@/lib/admin-auth'
 import { getStores, type Store } from '@/lib/stores'
 import { HelpBox } from '../_help'
+import { parsePostalCodes, DEFAULT_POSTAL_SOURCE } from '@/lib/postal-codes'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,6 +66,8 @@ function fields(f: FormData) {
     commission_fixed_monthly:   num(f, 'commission_fixed_monthly'),
     sort_order:                 Math.round(num(f, 'sort_order')),
     updated_at:                 new Date().toISOString(),
+    // Logo (migration 094) — feltet vises kun, når kolonnen findes
+    ...(f.has('logo_url') ? { logo_url: /^https:\/\//.test(String(f.get('logo_url') ?? '').trim()) ? String(f.get('logo_url')).trim() : null } : {}),
   }
 }
 
@@ -116,7 +119,47 @@ async function storeAction(formData: FormData) {
   redirect('/admin/butikker')
 }
 
+// Postnumre med midtpunkt (postal_codes, migration 094) — kundens placering i kassen og butikker uden koordinater.
+// Fra en fil (GeoNames DK.txt eller CSV med postnr/lat/lng) eller hentet fra en adresse (standard: datahub.io).
+async function importPostalCodes(formData: FormData) {
+  'use server'
+  await requireOwner()
+  const file = formData.get('file')
+  let text = ''
+  if (file instanceof File && file.size > 0) {
+    if (file.size > 5_000_000) redirect('/admin/butikker?err=pfil')
+    text = await file.text()
+  } else {
+    const url = String(formData.get('url') ?? '').trim() || DEFAULT_POSTAL_SOURCE
+    if (!/^https:\/\//.test(url)) redirect('/admin/butikker?err=purl')
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(20_000), cache: 'no-store' })
+      if (!res.ok) redirect(`/admin/butikker?err=phent&s=${res.status}`)
+      text = await res.text()
+    } catch (e) {
+      if (e && typeof e === 'object' && 'digest' in e) throw e    // redirect()
+      redirect('/admin/butikker?err=phent')
+    }
+  }
+  const { rows } = parsePostalCodes(text)
+  if (!rows.length) redirect('/admin/butikker?err=ptom')
+  const supabase = createServiceClient()
+  const now = new Date().toISOString()
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await supabase.from('postal_codes').upsert(rows.slice(i, i + 500).map(r => ({ ...r, updated_at: now })), { onConflict: 'code' })
+    if (error) redirect(`/admin/butikker?err=${error.code === '42P01' ? 'pmig' : 'db'}`)
+  }
+  revalidatePath('/admin/butikker')
+  redirect(`/admin/butikker?ok=postnumre&n=${rows.length}`)
+}
+
 const MESSAGES: Record<string, { text: string; ok: boolean }> = {
+  'ok:postnumre': { text: '✓ Postnumre gemt', ok: true },
+  'err:pfil':    { text: 'Filen er for stor (højst 5 MB)', ok: false },
+  'err:purl':    { text: 'Adressen skal begynde med https://', ok: false },
+  'err:phent':   { text: 'Kunne ikke hente postnumrene fra adressen — prøv igen eller upload en fil', ok: false },
+  'err:ptom':    { text: 'Fandt ingen danske postnumre med koordinater i filen', ok: false },
+  'err:pmig':    { text: 'Kør migration 094 i Supabase først', ok: false },
   'ok:oprettet': { text: '✓ Butik oprettet', ok: true },
   'ok:gemt':     { text: '✓ Gemt', ok: true },
   'err:navn':    { text: 'Butikken skal have et navn', ok: false },
@@ -149,7 +192,7 @@ function StoreForm({ store, action, submit }: { store?: Store; action: (f: FormD
         <Field label="Adresse"><input name="address" defaultValue={store?.address ?? ''} className={input} /></Field>
         <Field label="Postnr."><input name="postal_code" defaultValue={store?.postal_code ?? ''} className={input} /></Field>
         <Field label="By"><input name="city" defaultValue={store?.city ?? ''} className={input} /></Field>
-        <Field label="Breddegrad (lat)" hint="Fx 56.0361 — højreklik på butikken i Google Maps">
+        <Field label="Breddegrad (lat)" hint="Valgfri — tom = postnummerets midtpunkt. Mere præcist: højreklik på butikken i Google Maps">
           <input name="lat" inputMode="decimal" defaultValue={store?.lat ?? ''} className={input} />
         </Field>
         <Field label="Længdegrad (lng)" hint="Fx 12.6136">
@@ -176,6 +219,11 @@ function StoreForm({ store, action, submit }: { store?: Store; action: (f: FormD
           <Field label="Selskab" hint="Kun hvis butikken er selvstændig"><input name="company_name" defaultValue={store?.company_name ?? ''} className={input} /></Field>
           <Field label="CVR"><input name="cvr" defaultValue={store?.cvr ?? ''} className={input} /></Field>
           <Field label="Rækkefølge"><input name="sort_order" inputMode="numeric" defaultValue={store?.sort_order ?? 0} className={input} /></Field>
+          {store && 'logo_url' in store && (
+            <Field label="Logo (adresse på billede)" hint="Vises i toppen af butikkens side med &quot;by LoveSailing.dk&quot;. Tom = navnet">
+              <input name="logo_url" type="url" defaultValue={store.logo_url ?? ''} placeholder="https://…" className={input} />
+            </Field>
+          )}
         </div>
       </div>
 
@@ -195,15 +243,26 @@ function StoreForm({ store, action, submit }: { store?: Store; action: (f: FormD
   )
 }
 
-export default async function StoresPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
+export default async function StoresPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string; n?: string }> }) {
   await requireOwner()
   const sp = await searchParams
-  const msg = sp.ok ? MESSAGES[`ok:${sp.ok}`] : sp.err ? MESSAGES[`err:${sp.err}`] : null
+  const base = sp.ok ? MESSAGES[`ok:${sp.ok}`] : sp.err ? MESSAGES[`err:${sp.err}`] : null
+  const msg = base && sp.ok === 'postnumre' && sp.n ? { ...base, text: `${base.text} (${Number(sp.n)} postnumre)` } : base
   const stores = await getStores()
 
   // Antal varer på lager pr. butik
   // Antal varer på lager pr. butik (count — Supabase giver kun 1000 rækker pr. kald)
   const supabase = createServiceClient()
+  const postal = await supabase.from('postal_codes').select('code', { count: 'exact', head: true })
+  const postalCount = postal.error ? null : postal.count ?? 0
+  const postalKnown = new Set<string>()
+  if (postalCount) {
+    const codes = stores.map(s => s.postal_code).filter((c): c is string => !!c)
+    if (codes.length) {
+      const { data } = await supabase.from('postal_codes').select('code').in('code', codes)
+      for (const r of (data ?? []) as { code: string }[]) postalKnown.add(r.code)
+    }
+  }
   const counts = new Map(await Promise.all(stores.map(async s => {
     const { count } = await supabase.from('store_stock').select('store_id', { count: 'exact', head: true })
       .eq('store_id', s.id).gt('quantity', 0)
@@ -217,6 +276,11 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
         <p>Her opretter du de fysiske butikker. Hver butik har sit eget lager (justeres under Lagerbeholdning) og sine egne ordrer.</p>
         <p className="mt-1"><b>Hovedlageret</b> er LoveSailing.dk&apos;s eget lager: ordrer går dertil, når ingen lokal butik dækker kunden.
           En butik dækker kunder inden for sit <b>område (km)</b> — derfor skal den have koordinater.</p>
+        <p className="mt-1"><b>Kassen</b> finder kundens placering ud fra postnummeret. <b>Send til mig</b> går til den nærmeste butik, der har hele kurven på lager
+          (kundens primære butik først) — ellers til hovedlageret. <b>Hent i butik</b> går altid til den butik, kunden vælger.
+          Butikker uden koordinater bruger deres postnummers midtpunkt — derfor skal postnumrene hentes nederst på siden.</p>
+        <p className="mt-1"><b>Butikkens egen side</b> (fx kronborg.lovesailing.dk eller /butik/kronborg) viser butikkens oplysninger og restsalg.
+          Restsalg oprettes under Tilbud &amp; kampagner med butikken valgt.</p>
         <p className="mt-1"><b>LoveSailings andel</b> sættes pr. butik og fastfryses på ordren. Den bruges i den månedlige afregning.</p>
       </HelpBox>
 
@@ -239,13 +303,19 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
               <span className="font-semibold text-gray-900">{s.name}</span>
               {s.is_main && <span className="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-medium">Hovedlager</span>}
               {!s.active && <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">Inaktiv</span>}
-              {s.lat == null || s.lng == null
-                ? <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Mangler koordinater</span>
-                : <span className="text-xs text-gray-400">{s.radius_km} km</span>}
+              {s.lat != null && s.lng != null
+                ? <span className="text-xs text-gray-400">{s.radius_km} km</span>
+                : s.postal_code && postalKnown.has(s.postal_code)
+                  ? <span className="text-xs text-gray-400">{s.radius_km} km fra postnr. {s.postal_code}</span>
+                  : <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Mangler placering</span>}
               <span className="text-xs text-gray-500">{[s.address, [s.postal_code, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</span>
               <span className="ml-auto text-xs text-gray-500">{counts.get(s.id) ?? 0} varer på lager</span>
             </summary>
             <div className="px-4 pb-4 border-t border-gray-100 pt-4">
+              <p className="mb-3 text-xs text-gray-500">
+                Butikkens side: <a href={`/butik/${s.slug}`} target="_blank" className="text-blue-700 underline">/butik/{s.slug}</a>
+                {' '}· med eget domæne: <span className="font-mono">{s.slug}.lovesailing.dk</span>
+              </p>
               <StoreForm store={s} action={updateStore} submit="Gem" />
               <form action={storeAction} className="mt-3 flex gap-2">
                 <input type="hidden" name="id" value={s.id} />
@@ -260,6 +330,30 @@ export default async function StoresPage({ searchParams }: { searchParams: Promi
           </details>
         ))}
       </div>
+
+      {stores.length > 0 && (
+        <section className="mt-6 bg-white rounded-lg border border-gray-200 px-4 py-3">
+          <h3 className="font-semibold text-gray-900">Postnumre</h3>
+          <p className="text-sm text-gray-600 mt-1">
+            {postalCount == null ? 'Kør migration 094 i Supabase for at gemme postnumre.'
+              : postalCount === 0 ? <span className="text-amber-700">Ingen postnumre endnu — uden dem kan kassen ikke finde nærmeste butik, og alle ordrer går til hovedlageret.</span>
+              : `${postalCount} postnumre med midtpunkt. Kassen bruger kundens postnummer til at finde nærmeste butik.`}
+          </p>
+          {postalCount != null && (
+            <form action={importPostalCodes} className="mt-3 flex flex-wrap items-end gap-3">
+              <Field label="Hent fra adresse" hint="GeoNames' danske postnumre (CC BY 4.0)">
+                <input name="url" defaultValue={DEFAULT_POSTAL_SOURCE} className={`${input} w-80`} />
+              </Field>
+              <Field label="… eller upload fil" hint="GeoNames DK.txt eller CSV med postnr, lat og lng">
+                <input name="file" type="file" accept=".csv,.txt,.tsv" className="text-sm" />
+              </Field>
+              <button className="px-4 py-1.5 text-sm bg-gray-900 text-white rounded-md hover:bg-gray-700 font-medium">
+                {postalCount ? 'Opdatér postnumre' : 'Hent postnumre'}
+              </button>
+            </form>
+          )}
+        </section>
+      )}
 
       {stores.length > 0 && (
         <details className="mt-6 bg-white rounded-lg border border-gray-200">

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { ADMIN_COOKIE, adminFromToken } from './lib/admin-session'
 import { PREVIEW_COOKIE, PREVIEW_COOKIE_DAYS, previewToken, siteGateEnabled, validPreviewCookie } from './lib/site-gate'
-import { STORE_COOKIE, STORE_COOKIE_DAYS, STORE_HEADER, storeSlugFromHost, validStoreSlug } from './lib/shop/store-slug'
+import { STORE_COOKIE, STORE_COOKIE_DAYS, STORE_HEADER, STORE_HOST_HEADER, storeSlugFromHost, validStoreSlug } from './lib/shop/store-slug'
 
 // Alt under /api kræver en gyldig admin-session, undtagen de offentlige ruter herunder.
 // Nye API-ruter er dermed beskyttet som standard.
@@ -69,8 +69,9 @@ function storeContext(req: NextRequest): StoreCtx {
 export async function middleware(req: NextRequest) {
   const store = storeContext(req)
   const headers = new Headers(req.headers)
-  headers.delete(STORE_HEADER)
+  headers.delete(STORE_HEADER); headers.delete(STORE_HOST_HEADER)
   if (store.slug) headers.set(STORE_HEADER, store.slug)
+  if (store.fromHost) headers.set(STORE_HOST_HEADER, '1')
   const isApi = req.nextUrl.pathname.startsWith('/api/')
   // Butikkens forside: kronborg.lovesailing.dk/ viser /butik/kronborg
   const rewriteTo = store.fromHost && req.nextUrl.pathname === '/' ? `/butik/${store.slug}` : null

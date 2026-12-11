@@ -1,6 +1,7 @@
 // Rene hjælpere til butikkens udgave af shoppen (bruges også af middleware.ts). Se lib/shop/store-context.ts.
 
 export const STORE_HEADER = 'x-ls-store'
+export const STORE_HOST_HEADER = 'x-ls-store-host'   // '1' når butikken kommer fra underdomænet
 export const STORE_COOKIE = 'ls_store'
 export const STORE_COOKIE_DAYS = 30
 const SLUG = /^[a-z0-9-]{1,60}$/
