@@ -1,14 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import { Source_Sans_3, Playfair_Display } from 'next/font/google'
+import { sourceSans as sans, playfair as serif } from '../../../_fonts'
 import { stripHtml, type ProductPreview } from '@/lib/match-preview'
 import '../../../(shop)/shop.css'
 
 // Sådan ender produktet i shoppen — tegnet med shoppens egne klasser og skrifttyper (designguiden),
 // ud fra kortets aktuelle valg (navn, samme vare/varianter, egenskaber, kategori). Opdateres mens man retter.
-const sans = Source_Sans_3({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
-const serif = Playfair_Display({ subsets: ['latin'], weight: ['400', '600', '700'], variable: '--font-serif', display: 'swap' })
 
 const kr = (n: number) => n.toLocaleString('da-DK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kr.'
 const LEVEL = {
