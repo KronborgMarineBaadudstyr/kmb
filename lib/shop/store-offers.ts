@@ -15,7 +15,7 @@ export async function storeClearanceCards(storeId: string): Promise<CardProduct[
   type C = { end_date: string | null; campaign_products: { product_id: string }[] }
   const ids = [...new Set(((data ?? []) as C[])
     .filter(c => !c.end_date || c.end_date >= today)
-    .flatMap(c => c.campaign_products.map(cp => cp.product_id)))]
+    .flatMap(c => (c.campaign_products ?? []).map(cp => cp.product_id)))]
   const cards = await fetchCards(ids.slice(0, 100))
   return cards.filter(p => (p.offer as { store?: boolean } | null | undefined)?.store)
 }

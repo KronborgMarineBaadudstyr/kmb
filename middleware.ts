@@ -80,10 +80,16 @@ export async function middleware(req: NextRequest) {
     : NextResponse.next({ request: { headers } })
 
   const res = isApi ? await apiGuard(req, pass) : await siteGate(req, pass)
+  // Next' forhåndshentning af links må ikke flytte kunden ind i (eller ud af) en butik — kun rigtige besøg
+  // (også baggrundskald uden RSC-header, fx udviklingsserverens genindlæsning af en gammel side)
+  const background = req.headers.has('next-router-prefetch') || req.headers.get('purpose') === 'prefetch'
+    || (req.headers.get('sec-fetch-dest') === 'empty' && !req.headers.has('rsc'))
+  if (background && !isApi) return res
   if (store.setCookie) {
     res.cookies.set(STORE_COOKIE, store.setCookie, { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: STORE_COOKIE_DAYS * 86400 })
   } else if (store.clearCookie) {
-    res.cookies.delete(STORE_COOKIE)
+    // Samme attributter som da den blev sat (Secure), ellers afviser browseren sletningen
+    res.cookies.set(STORE_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 0 })
   }
   return res
 }

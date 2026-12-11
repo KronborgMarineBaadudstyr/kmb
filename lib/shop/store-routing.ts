@@ -44,6 +44,8 @@ const R = 6371
 const rad = (d: number) => d * Math.PI / 180
 
 /** Afstand i fugleflugt (haversine), km med én decimal. */
+const fmtKm = (km: number | null) => km == null ? "?" : String(km).replace(".", ",")
+
 export function distanceKm(a: Point, b: Point): number {
   const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng)
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2
@@ -94,10 +96,10 @@ export function routeShip(a: {
   })
   if (!a.customer) return { ...base, store_id: main.id, reason: 'Postnummeret kendes ikke — hovedlageret' }
   const primary = eligible.find(c => c.store_id === a.primaryStoreId)
-  if (primary) return { ...base, store_id: primary.store_id, reason: `Kundens primære butik har hele kurven (${primary.distance_km} km)` }
+  if (primary) return { ...base, store_id: primary.store_id, reason: `Kundens primære butik har hele kurven (${fmtKm(primary.distance_km)} km)` }
   if (eligible.length) {
     const c = eligible[0]
-    return { ...base, store_id: c.store_id, reason: `Nærmeste butik med hele kurven på lager (${c.distance_km} km)` }
+    return { ...base, store_id: c.store_id, reason: `Nærmeste butik med hele kurven på lager (${fmtKm(c.distance_km)} km)` }
   }
   const near = candidates.filter(c => c.in_radius && c.store_id !== main.id).length
   return {

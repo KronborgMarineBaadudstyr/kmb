@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCart, fmtPrice } from '../_cart'
 import { SHIPPING_METHODS, shippingCost, type ShippingMethod } from '@/lib/shop/shipping'
 import { useCartDeals, DealRows } from '../_cart-pricing'
@@ -32,6 +32,7 @@ export function CheckoutForm({ account, onlineAvailable, rememberedPostcode = ''
   const [stores,    setStores]    = useState<StoreInfo | null>(null)
   const [pickupId,  setPickupId]  = useState<string | null>(null)
   const [switching, setSwitching] = useState(false)
+  const pickedByUser = useRef(false)   // kundens eget valg af butik bevares, ellers følger standarden postnummeret
   const [payment,   setPayment]   = useState<PaymentMethod | null>(
     onlineAvailable ? 'online' : pickupSelectable ? 'pickup' : null)
   const [method,    setMethod]    = useState<ShippingMethod>(pickupSelectable && !onlineAvailable ? 'pickup' : 'delivery')
@@ -57,7 +58,7 @@ export function CheckoutForm({ account, onlineAvailable, rememberedPostcode = ''
       }).then(r => r.ok ? r.json() : null).then((j: StoreInfo | null) => {
         if (!j) return
         setStores(j)
-        setPickupId(cur => j.pickup.some(p => p.id === cur) ? cur : j.pickup[0]?.id ?? null)
+        setPickupId(cur => pickedByUser.current && j.pickup.some(p => p.id === cur) ? cur : j.pickup[0]?.id ?? null)
         if (j.city) setForm(f => f.city ? f : { ...f, city: j.city! })
       }).catch(() => {})
     }, 250)
@@ -228,7 +229,7 @@ export function CheckoutForm({ account, onlineAvailable, rememberedPostcode = ''
                       <li key={p.id}>
                         <label className={p.id === pickupId ? 'active' : ''}>
                           <input type="radio" name="pickup_store" checked={p.id === pickupId}
-                            onChange={() => { setPickupId(p.id); setSwitching(false) }} />
+                            onChange={() => { pickedByUser.current = true; setPickupId(p.id); setSwitching(false) }} />
                           <span>
                             <strong>{p.name}{km(p.distance_km)}</strong>
                             {p.address && <small>{p.address}</small>}

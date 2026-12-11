@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getShopUser } from '@/lib/shop/auth'
 import { priceCart } from '@/lib/shop/cart-pricing'
 import { LOCATION_COOKIE, isPostcode, postcodePoints, routeCheckout } from '@/lib/shop/routing'
-import { hoursLine } from '@/lib/shop/store-context'
+import { currentStore, hoursLine } from '@/lib/shop/store-context'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,13 +27,18 @@ export async function POST(request: Request) {
   })
   const city = postcode ? (await postcodePoints([postcode])).get(postcode)?.name ?? null : null
   const byId = new Map(r.stores.map(s => [s.id, s]))
+  // I en butiks udgave af shoppen (fx roskilde.lovesailing.dk) står den butik først som standard ved Hent
+  const here = await currentStore()
+  const pickupOrder = here && !r.pickup.some(o => o.primary) && r.pickup.some(o => o.store_id === here.id)
+    ? [...r.pickup.filter(o => o.store_id === here.id), ...r.pickup.filter(o => o.store_id !== here.id)]
+    : r.pickup
   const shipStore = r.ship ? byId.get(r.ship.store_id) : null
   const res = NextResponse.json({
     postcode_known: r.postcodeKnown,
     city,
     locked: pricing?.ok ? !!pricing.lockedStoreId : false,
     ship: shipStore ? { store: { id: shipStore.id, name: shipStore.name }, reason: r.ship!.reason } : null,
-    pickup: r.pickup.map(o => {
+    pickup: pickupOrder.map(o => {
       const s = byId.get(o.store_id)!
       return {
         id: s.id, name: s.name, distance_km: o.distance_km, covers: o.covers, primary: o.primary,
