@@ -4,13 +4,15 @@
 // Krav fra Swedbank: offentlig over HTTPS, uden login, Content-Type "text/plain; charset=utf-8".
 // Siden er undtaget fra kodeordet før lancering i middleware.ts (UNGATED '/.well-known').
 
-export const revalidate = 86400   // hentes højst én gang i døgnet
+// Bygges ikke på forhånd (ingen hentning hos Swedbank under bygningen); svaret caches i Next' fetch-cache i et døgn
+export const dynamic = 'force-dynamic'
+const DAY = 86400
 
 const SOURCE = 'https://ecom.payex.com/.well-known/apple-developer-merchantid-domain-association'
 
 export async function GET() {
   try {
-    const res = await fetch(SOURCE, { next: { revalidate }, signal: AbortSignal.timeout(10_000) })
+    const res = await fetch(SOURCE, { next: { revalidate: DAY }, signal: AbortSignal.timeout(10_000) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const body = await res.arrayBuffer()
     return new Response(body, {
