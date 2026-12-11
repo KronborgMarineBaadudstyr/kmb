@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { getCurrentAdmin } from '@/lib/admin-auth'
 import { cleanStoreInput, getStoreSettings, missingStoreFields } from '@/lib/shop/store'
 import { PendingSubmit } from '@/app/_components/pending-submit'
+import { isMissingTable } from '@/lib/db-errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,7 +22,7 @@ async function save(formData: FormData) {
     id: 'store', data: { ...((current?.data as Record<string, unknown>) ?? {}), ...input }, updated_at: new Date().toISOString(), updated_by: me.email,
   })
   if (error) {
-    const msg = /store_settings/.test(error.message) ? 'Kør migration 067_store_settings.sql i Supabase først' : error.message
+    const msg = isMissingTable(error) ? 'Kør migration 067_store_settings.sql i Supabase først' : `Kunne ikke gemme: ${error.message}`
     redirect(`/admin/butik?err=${encodeURIComponent(msg)}`)
   }
   revalidatePath('/handelsbetingelser')
