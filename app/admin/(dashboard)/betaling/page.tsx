@@ -126,7 +126,7 @@ export default async function PaymentSettingsPage({ searchParams }: { searchPara
         {info.previewBlocked && (
           <p className="mt-2 text-sm text-amber-700">
             Dette er en Vercel-preview. Produktionsnøglerne er slået fra her, så en preview aldrig tager rigtige betalinger.
-            {info.config ? ' Testnøglerne fra serveropsætningen (SWEDBANK_PAY_*) bruges i stedet.' : ' Online betaling er lukket — sæt SWEDBANK_PAY_TOKEN, SWEDBANK_PAY_PAYEE_ID og SWEDBANK_PAY_ENV=test for Preview i Vercel for at teste her.'}
+            {info.config ? ' Testnøglerne fra serveropsætningen (SWEDBANK_PAY_*) bruges i stedet.' : ' Online betaling er lukket — sæt SWEDBANK_PAY_TOKEN, SWEDBANK_PAY_PAYEE_ID og SWEDBANK_PAY_ENV=test for Preview i Vercel for at teste her.'} Gemmer du nøgler på denne side, gælder de også for lovesailing.dk (samme database).
           </p>
         )}
         {info.unreadable && <p className="mt-2 text-sm text-red-700">Den gemte opsætning kan ikke læses (krypteringsnøglen er skiftet). Indtast den igen.</p>}
