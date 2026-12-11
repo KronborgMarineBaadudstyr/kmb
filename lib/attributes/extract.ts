@@ -8,7 +8,7 @@
 // omregnes aldrig — det gemmes som teksten fra leverandøren. Ukendte feltnavne bevares (known: false).
 import { measuresFromText, type MeasureKind } from '@/lib/importers/measures-from-text'
 import { findDef, type AttributeDef } from './defs'
-import { convertUnit, formatNumber, parseNum, unitInfo, unitSpellings, type Dimension } from './units'
+import { convertUnit, formatNumber, formatNumbers, parseNum, unitInfo, unitSpellings, type Dimension } from './units'
 
 export type AttrSource = 'feed' | 'details' | 'name'
 export type FoundAttribute = {
@@ -118,11 +118,21 @@ function fromName(name: string, defs: AttributeDef[], add: (a: FoundAttribute) =
   }
 
   // 3. Længde/vægt (measuresFromText): vægt, L×B×H, diameter, ord foran — og hvad der er tilbage som "Mål"
-  for (const found of measuresFromText(s).measures) {
+  // Flere mål uden kendt led fra samme sted ("15x58 cm") bliver ét "Mål": 150 x 580 mm
+  const measures = measuresFromText(s).measures
+  for (const found of measures) {
     const def = defs.find(d => d.name === MEASURE_ATTR[found.kind] && d.kind === 'number')
     if (!def) continue
     const nv = found.kg != null ? numberValue(def, found.kg, 'kg') : found.cm != null ? numberValue(def, found.cm, 'cm') : null
-    if (nv) add({ name: def.name, ...nv, source: 'name', raw: found.text, known: true })
+    if (!nv) continue
+    if (found.kind === 'size' && def.unit) {
+      const same = measures.filter(x => x.kind === 'size' && x.text === found.text && x.cm != null)
+      if (same.length > 1) {
+        const nums = same.map(x => convertUnit(x.cm!, 'cm', def.unit!)!)
+        nv.value = formatNumbers(nums, def.unit)
+      }
+    }
+    add({ name: def.name, ...nv, source: 'name', raw: found.text, known: true })
   }
 
   // 4. Andre tal med enhed: 12V, 100 Ah, 5 l, 25W, 10A — første egenskab med den dimension
@@ -139,23 +149,32 @@ function fromName(name: string, defs: AttributeDef[], add: (a: FoundAttribute) =
 
   // 5. Liste-egenskaber: farve, form, materiale, størrelse — ord og udtryk fra værdierne og synonymerne
   for (const def of defs.filter(d => d.kind === 'list')) {
-    const hits: { at: number; value: string; raw: string }[] = []
+    const isSize = def.name.toLowerCase() === 'størrelse'
+    // Alle fund — det længste udtryk vinder, så "wine red" ikke også giver Rød
+    const cands: { at: number; end: number; value: string; raw: string }[] = []
     for (const val of def.values) {
       for (const word of [val.value, ...val.synonyms]) {
         if (!word.trim()) continue
         const re = new RegExp(String.raw`${B}${esc(word.trim())}${E}`, 'giu')
         let m: RegExpExecArray | null
         while ((m = re.exec(s))) {
-          // Korte koder (S, M, L, XL) kun med "str."/"size" foran, eller som sidste ord skrevet med versaler
-          if (word.trim().length <= 3) {
+          // Størrelse i et navn kun med "str."/"size" foran, eller som sidste ord — "medium size miner's lamp" og
+          // "small porthole" er ikke tøjstørrelser. Korte koder (S, M, XL) som sidste ord skal stå med versaler
+          if (isSize) {
             const before = s.slice(0, m.index)
             const labelled = /(?:str|størrelse|size)\.?\s*:?\s*$/i.test(before)
-            const last = !s.slice(m.index + m[0].length).trim() && m[0] === m[0].toUpperCase()
+            const last = !s.slice(m.index + m[0].length).trim() && (word.trim().length > 4 || m[0] === m[0].toUpperCase())
             if (!labelled && !last) continue
           }
-          if (!hits.some(h => h.value === val.value)) hits.push({ at: m.index, value: val.value, raw: m[0] })
+          cands.push({ at: m.index, end: m.index + m[0].length, value: val.value, raw: m[0] })
         }
       }
+    }
+    cands.sort((a, b) => (b.end - b.at) - (a.end - a.at) || a.at - b.at)
+    const hits: typeof cands = []
+    for (const c of cands) {
+      if (hits.some(h => c.at < h.end && h.at < c.end)) continue
+      if (!hits.some(h => h.value === c.value)) hits.push(c)
     }
     if (hits.length) {
       hits.sort((a, b) => a.at - b.at)

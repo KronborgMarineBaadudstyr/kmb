@@ -58,7 +58,7 @@ export const DEFAULT_ATTRIBUTE_DEFS: AttributeDef[] = normalizeDefs([
     v('Blå', 'blue', 'blåt'), v('Marineblå', 'navy', 'marine', 'mørkeblå'), v('Lyseblå', 'light blue', 'lightblue'),
     v('Turkis', 'turquoise'), v('Grøn', 'green', 'grønt'), v('Gul', 'yellow', 'gule'), v('Orange'),
     v('Rød', 'red', 'røde', 'rødt'), v('Pink', 'rosa'), v('Lilla', 'purple'), v('Brun', 'brown'), v('Beige', 'sand'),
-    v('Guld', 'gold'), v('Transparent', 'klar', 'clear')] },
+    v('Guld', 'gold'), v('Bordeaux', 'wine red', 'vinrød', 'burgundy'), v('Transparent', 'klar', 'clear')] },
   { name: 'Længde', kind: 'number', unit: 'cm', sort_order: 3, aliases: ['length', 'lgd', 'l'] },
   { name: 'Bredde', kind: 'number', unit: 'cm', sort_order: 4, aliases: ['width', 'b', 'w'] },
   { name: 'Højde', kind: 'number', unit: 'cm', sort_order: 5, aliases: ['height', 'h'] },
@@ -83,5 +83,5 @@ export const DEFAULT_ATTRIBUTE_DEFS: AttributeDef[] = normalizeDefs([
     v('Galvaniseret', 'galv', 'galv.', 'galvanized', 'galvanised', 'varmgalvaniseret'), v('Messing', 'brass'),
     v('Bronze'), v('Kobber', 'copper'), v('Aluminium', 'alu', 'aluminum'), v('Krom', 'forkromet', 'chrome', 'chromed'),
     v('Plast', 'plastic', 'plastik'), v('Nylon', 'polyamid'), v('Gummi', 'rubber'), v('Træ', 'wood'), v('Teak'),
-    v('Polyester'), v('Dyneema', 'dyneema®'), v('Glasfiber', 'fiberglass', 'glasfiberarmeret')] },
+    v('Polyester'), v('Dyneema', 'dyneema®'), v('Glasfiber', 'fiberglass', 'glasfiberarmeret'), v('Glas', 'glass')] },
 ])

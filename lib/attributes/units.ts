@@ -50,7 +50,7 @@ export function unitSpellings(dim: Dimension): string[] {
 export function convertUnit(value: number, from: string, to: string): number | null {
   const f = unitInfo(from), t = unitInfo(to)
   if (!f || !t || f.dim !== t.dim || !Number.isFinite(value)) return null
-  return (value * f.factor) / t.factor
+  return Math.round(((value * f.factor) / t.factor) * 1e6) / 1e6   // 6 × 25,4 = 152,4 — ikke 152,39999…
 }
 
 // "2,5 mm" — dansk komma, højst 2 decimaler, enhedens faste stavemåde
@@ -59,6 +59,12 @@ export function formatNumber(n: number, unit: string | null): string {
   const s = r.toLocaleString('da-DK', { maximumFractionDigits: 2, useGrouping: false })
   const label = unit ? (unitInfo(unit)?.label ?? unit) : ''
   return label ? (label === '"' ? `${s}"` : `${s} ${label}`) : s
+}
+
+// Flere tal med samme enhed: "150 x 580 mm"
+export function formatNumbers(nums: number[], unit: string | null): string {
+  const last = formatNumber(nums[nums.length - 1], unit)
+  return [...nums.slice(0, -1).map(n => formatNumber(n, null)), last].join(' x ')
 }
 
 export const parseNum = (s: string): number => Number(s.replace(',', '.'))

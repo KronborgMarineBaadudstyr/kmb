@@ -31,10 +31,10 @@ const NUM = String.raw`(\d+(?:[.,]\d+)?)`
 const LUNIT = String.raw`(mm|cm|m|''(?!')|"|inch|in)(?![a-zæøå'])`
 
 const WORDS: Array<[MeasureKind, RegExp]> = [
-  ['length', /\b(?:length|længde|lgd|l)\.?\s*[:=]?\s*$/i],
-  ['width',  /\b(?:width|bredde|b|w)\.?\s*[:=]?\s*$/i],
-  ['height', /\b(?:height|højde|h)\.?\s*[:=]?\s*$/i],
-  ['depth',  /\b(?:depth|dybde|d)\.?\s*[:=]?\s*$/i],
+  ['length', /(?<![\p{L}\d])(?:length|længde|lgd|l)\.?\s*[:=]?\s*$/iu],
+  ['width',  /(?<![\p{L}\d])(?:width|bredde|b|w)\.?\s*[:=]?\s*$/iu],
+  ['height', /(?<![\p{L}\d])(?:height|højde|h)\.?\s*[:=]?\s*$/iu],
+  ['depth',  /(?<![\p{L}\d])(?:depth|dybde|d)\.?\s*[:=]?\s*$/iu],
 ]
 
 function labelOf(word: string): MeasureKind | null {
@@ -59,6 +59,8 @@ export function measuresFromText(text: string | null | undefined): DerivedMeasur
   }
   // Gevind, sokler og kabelforskruninger er ikke mål
   let s = ` ${text} `.replace(/\b(?:M\d+(?:[.,]\d+)?(?:\s*x\s*\d+(?:[.,]\d+)?)?|E\d{2}|G\d+(?:[.,]\d+)?|PG\d+)\b/gi, ' ')
+  // Ledningstværsnit (2x2,5mm², 1,5 mm2) er et areal, ikke et mål
+  s = s.replace(/(?:\d+\s*x\s*)?\d+(?:[.,]\d+)?\s*mm(?:²|2)(?![\d])/gi, ' ')
   // Lampelinier (10''') er ikke tommer
   s = s.replace(/\d+(?:[.,]\d+)?\s*'''/g, ' ')
 
@@ -89,6 +91,9 @@ export function measuresFromText(text: string | null | undefined): DerivedMeasur
     const vals = [r2(num(nA) * fA), r2(num(nB) * fB), ...(nC ? [r2(num(nC) * last)] : [])]
     const text = m[0].trim()
     const labels = expl ? expl.replace(/[()]/g, '').split(/\s*[x×]\s*/).map(w => labelOf(w)) : []
+    if (!uA && !diaA && diaB && !nC) {                     // "4 x ø100mm" — antal × diameter, ikke et mål
+      push('diameter', vals[1], text); return
+    }
     if (labels.length === vals.length && labels.every(Boolean)) {
       vals.forEach((cm, i) => push(labels[i]!, cm, text))
     } else if (diaA || slashes) {                          // ø × højde/længde
