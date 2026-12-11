@@ -34,7 +34,27 @@ const BASE: Record<SwedbankEnv, string> = {
   prod: 'https://api.payex.com',
 }
 
-export async function resolveSwedbankConfig(): Promise<{ config: SwedbankConfig | null; source: 'shop' | 'env' | null; hint: string | null; updated_at: string | null; updated_by: string | null; unreadable: boolean }> {
+type ResolvedConfig = { config: SwedbankConfig | null; source: 'shop' | 'env' | null; hint: string | null; updated_at: string | null; updated_by: string | null; unreadable: boolean; previewBlocked?: boolean }
+
+// Vercel-previews bruger samme database og dermed de samme gemte nøgler. Når de er produktionsnøgler, ville en preview
+// tage rigtige betalinger — derfor er produktionsnøgler slået fra på previews. Testnøgler virker (gemt eller fra env
+// SWEDBANK_PAY_* med SWEDBANK_PAY_ENV=test, som kan sættes kun for Preview i Vercel).
+export function blockOnPreview(r: ResolvedConfig, vercelEnv = process.env.VERCEL_ENV, envFallback = envConfig()): ResolvedConfig {
+  if (vercelEnv !== 'preview' || r.config?.env !== 'prod') return r
+  if (envFallback?.env === 'test') return { ...r, config: envFallback, source: 'env', hint: envFallback.token.slice(-4), previewBlocked: true }
+  return { ...r, config: null, source: null, previewBlocked: true }
+}
+
+function envConfig(): SwedbankConfig | null {
+  const token = process.env.SWEDBANK_PAY_TOKEN?.trim(), payeeId = process.env.SWEDBANK_PAY_PAYEE_ID?.trim()
+  return token && payeeId ? { token, payeeId, env: process.env.SWEDBANK_PAY_ENV === 'prod' ? 'prod' : 'test' } : null
+}
+
+export async function resolveSwedbankConfig(): Promise<ResolvedConfig> {
+  return blockOnPreview(await readSwedbankConfig())
+}
+
+async function readSwedbankConfig(): Promise<ResolvedConfig> {
   const { data: row, error } = await createServiceClient().from('app_settings')
     .select('value, hint, updated_at, updated_by').eq('key', SWEDBANK_SETTING).maybeSingle()
   const plain = !error && row ? decryptSecret(row.value) : null
@@ -44,9 +64,8 @@ export async function resolveSwedbankConfig(): Promise<{ config: SwedbankConfig 
       if (c.token && c.payeeId) return { config: { ...c, env: c.env === 'prod' ? 'prod' : 'test' }, source: 'shop', hint: row.hint, updated_at: row.updated_at, updated_by: row.updated_by, unreadable: false }
     } catch { /* falder igennem */ }
   }
-  const token = process.env.SWEDBANK_PAY_TOKEN?.trim(), payeeId = process.env.SWEDBANK_PAY_PAYEE_ID?.trim()
-  const config = token && payeeId ? { token, payeeId, env: (process.env.SWEDBANK_PAY_ENV === 'prod' ? 'prod' : 'test') as SwedbankEnv } : null
-  return { config, source: config ? 'env' : null, hint: token ? token.slice(-4) : null, updated_at: row?.updated_at ?? null, updated_by: row?.updated_by ?? null, unreadable: !!row && !plain }
+  const config = envConfig()
+  return { config, source: config ? 'env' : null, hint: config ? config.token.slice(-4) : null, updated_at: row?.updated_at ?? null, updated_by: row?.updated_by ?? null, unreadable: !!row && !plain }
 }
 
 export class SwedbankError extends Error {
