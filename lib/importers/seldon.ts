@@ -6,7 +6,7 @@
  * Når format og adgang er aftalt:
  *   1. Udfyld fetchSeldonFeed() nedenfor.
  *   2. Map hvert item til NormalizedItem (se type i import-engine.ts).
- *   3. Sæt active = true på leverandørrækken i databasen (migration 076).
+ *   3. Sæt active = true på leverandørrækken i databasen (migrationen skrives, når vi arbejder på leverandøren — næste ledige nummer).
  *   4. Tilføj cron-rute i vercel.json + lib/cron-schedule.ts.
  *
  * Priser: vejledende priser er inkl. moms — brug direkte som recommended_sales_price.
@@ -71,10 +71,9 @@ export async function importSeldon(onProgress: ProgressCallback): Promise<void> 
   // Når feed er klar, erstat throw med:
   // await runSupplierImport({
   //   supplierId:   supplier.id,
-  //   supplierName: SUPPLIER_NAME,
   //   items,
-  //   total: items.length,
-  //   imageTag: 'seldon',
+  //   source:     'seldon',
+  //   options,   // RunContext fra trackImport (opdelt kørsel)
   //   onProgress: p => onProgress({ ...p, stage: p.stage as SeldonImportProgress['stage'] }),
   // })
 }
