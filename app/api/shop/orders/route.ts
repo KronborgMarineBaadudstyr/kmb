@@ -56,7 +56,7 @@ export async function POST(request: Request) {
     if (method !== 'pickup')
       return NextResponse.json({ error: 'Betal ved afhentning kræver, at du henter varerne i butikken' }, { status: 400 })
     if (!(await payAtPickupEligible(sessionUser.id)))
-      return NextResponse.json({ error: 'Betal ved afhentning er for kunder, der har handlet hos os før' }, { status: 403 })
+      return NextResponse.json({ error: 'Betal ved afhentning er ikke muligt for din konto — kontakt butikken' }, { status: 403 })
   }
   if (!body.accept_terms)
     return NextResponse.json({ error: 'Du skal acceptere handelsbetingelserne' }, { status: 400 })
