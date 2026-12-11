@@ -7,7 +7,7 @@ import { getCategoryTree, gridCategories } from '@/lib/shop/categories'
 import { pickFrontpageBanner, KIND_LABEL, type Banner } from '@/lib/shop/banners'
 import { CategoryGrid } from './_category-grid'
 import { getBoatImages } from '@/lib/shop/boat-settings'
-import { siteGateEnabled } from '@/lib/site-gate'
+import { siteGateActive } from '@/lib/site-gate-server'
 
 const TOP_CATEGORIES = 8   // kategoriknapper under "Hvilken båd har du?" (flest varer først)
 
@@ -59,7 +59,7 @@ async function getHomeData() {
 
 export default async function HomePage() {
   const { boats, newest, priced, total, topCategories, banner } = await getHomeData()
-  const showDummy = !banner && siteGateEnabled()
+  const showDummy = !banner && await siteGateActive()
 
   return (
     <>

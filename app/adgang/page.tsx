@@ -1,7 +1,8 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { safeNext } from '@/lib/tokens'
-import { PREVIEW_COOKIE, PREVIEW_COOKIE_DAYS, checkSitePassword, previewToken, siteGateEnabled } from '@/lib/site-gate'
+import { PREVIEW_COOKIE, PREVIEW_COOKIE_DAYS, checkSitePassword, previewToken } from '@/lib/site-gate'
+import { siteGateActive } from '@/lib/site-gate-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,7 +25,7 @@ async function unlock(formData: FormData) {
 export default async function GatePage({ searchParams }: { searchParams: Promise<{ next?: string; fejl?: string }> }) {
   const sp = await searchParams
   const next = safeNext(sp.next) ?? '/'
-  if (!siteGateEnabled()) redirect(next)
+  if (!(await siteGateActive())) redirect(next)
 
   return (
     <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '24px 16px', background: 'var(--kmb-mist)' }}>

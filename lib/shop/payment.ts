@@ -1,6 +1,6 @@
 import { createServiceClient } from '@/lib/supabase/server'
 import { siteUrl } from '@/lib/shop/email'
-import { siteGateEnabled } from '@/lib/site-gate'
+import { siteGateActive } from '@/lib/site-gate-server'
 import { resolveSwedbankConfig, createPaymentOrder, getPaymentOrder, capturePayment, cancelPayment, abortPaymentOrder, reversePayment, toOrderItems, toMinor, SwedbankError, type ItemSource } from '@/lib/shop/swedbankpay'
 import { fromMaskedPan, rememberCard } from '@/lib/payment-refs'
 import { paymentReturnPath, type PaymentOrder } from '@/lib/shop/payment-methods'
@@ -18,12 +18,12 @@ export { PAYMENT_METHODS, isPaymentMethod, confirmationPath, paymentReturnPath, 
 // så rigtige kunder aldrig kan "betale" med testkort.
 
 // Er online betaling åben? Produktion: for alle. Test: kun for admins (forAdmin) — eller for alle besøgende, når
-// "Åbn testbetaling for Swedbanks accepttest" er slået til. Det virker kun, mens kodeordet før lancering er slået til,
-// så rigtige kunder aldrig kan "betale" med testkort efter lancering.
+// "Åbn testbetaling for Swedbanks accepttest" er slået til. Det virker kun på et domæne med kodeord (fx Vercel-adressen,
+// eller lovesailing.dk før lancering), så rigtige kunder aldrig kan "betale" med testkort.
 export async function onlinePaymentAvailable(forAdmin = false): Promise<boolean> {
   const { config } = await resolveSwedbankConfig()
   if (!config) return false
-  return config.env === 'prod' || forAdmin || (!!config.openTest && siteGateEnabled())
+  return config.env === 'prod' || forAdmin || (!!config.openTest && await siteGateActive())
 }
 
 async function logPayment(orderId: string, type: string, data: Record<string, unknown> = {}) {

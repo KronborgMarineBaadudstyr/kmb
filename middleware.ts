@@ -32,7 +32,7 @@ async function apiGuard(req: NextRequest) {
 
 async function siteGate(req: NextRequest) {
   const { pathname, search } = req.nextUrl
-  if (!siteGateEnabled() || ungated(pathname) || validPreviewCookie(req.cookies.get(PREVIEW_COOKIE)?.value)) {
+  if (!siteGateEnabled(req.headers.get('host') ?? req.headers.get('x-forwarded-host')) || ungated(pathname) || validPreviewCookie(req.cookies.get(PREVIEW_COOKIE)?.value)) {
     return NextResponse.next()
   }
   // Admins slipper igennem og får adgangscookien, så sessionen ikke slås op ved hver side

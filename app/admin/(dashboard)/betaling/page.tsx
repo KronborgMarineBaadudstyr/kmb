@@ -5,7 +5,7 @@ import { getCurrentAdmin } from '@/lib/admin-auth'
 import { encryptSecret } from '@/lib/secrets'
 import { SWEDBANK_SETTING, resolveSwedbankConfig, checkSwedbankConfig, type SwedbankConfig } from '@/lib/shop/swedbankpay'
 import { ConfirmSubmit } from '../_confirm-submit'
-import { siteGateEnabled } from '@/lib/site-gate'
+import { siteGateEnabled, productionOpen } from '@/lib/site-gate'
 
 export const dynamic = 'force-dynamic'
 
@@ -116,7 +116,9 @@ export default async function PaymentSettingsPage({ searchParams }: { searchPara
             <p className="text-sm text-gray-700 mb-2">
               <strong>Accepttest hos Swedbank:</strong> før live skal Swedbank selv gennemføre testkøb på shoppen. Åbn testbetalingen for
               alle besøgende, og send dem adressen og kodeordet til shoppen. {siteGateEnabled()
-                ? 'Det virker kun, mens kodeordet før lancering er slået til, så rigtige kunder aldrig ser testbetalingen.'
+                ? (productionOpen()
+                  ? 'lovesailing.dk er åbnet, så testbetalingen virker kun på Vercel-adressen (kmb-nine.vercel.app), som stadig har kodeord.'
+                  : 'Det virker kun på adresser med kodeord, så rigtige kunder aldrig ser testbetalingen.')
                 : <span className="text-red-700">Kodeordet før lancering er slået fra, så testbetaling kan ikke åbnes for alle.</span>}
             </p>
             <ConfirmSubmit label={c.openTest ? 'Luk testbetaling for andre end admins' : 'Åbn testbetaling for accepttest'} pendingLabel="Gemmer…" disabled={!c.openTest && !siteGateEnabled()}
