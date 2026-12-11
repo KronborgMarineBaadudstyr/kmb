@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: [
     'basic-ftp',
     'xlsx',
+    'ssh2',
+    'ssh2-sftp-client',
   ],
 
   // Tillad billeder fra alle HTTPS-domæner (leverandør-billeder fra Palby, Columbus, Engholm m.fl.)
