@@ -43,8 +43,10 @@ export function ProductCard({ product: p }: { product: Product }) {
   const displayPrice = offer?.price ?? p.display_price ?? p.sales_price
 
   function handleAdd(e: React.MouseEvent) {
+    // Varianter vælges på produktsiden: lad klikket gå videre til kortets link.
+    // (preventDefault her blokerede linket, så "Vælg variant" gjorde ingenting.)
+    if (hasVariants) return
     e.preventDefault()
-    if (hasVariants) return // varianter vælges på detaljesiden
     add({
       id:    p.id,
       name:  p.name,
