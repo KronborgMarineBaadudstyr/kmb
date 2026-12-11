@@ -1125,6 +1125,24 @@
 .ls-ship-option-text strong { font-size: var(--fs-body); font-weight: 600; color: var(--ink); }
 .ls-ship-option-text small { font-size: var(--fs-small); color: var(--ink-3); }
 .ls-ship-option-price { font-size: var(--fs-body); font-weight: 600; color: var(--navy); white-space: nowrap; }
+.ls-checkout-hint { align-self: end; margin: 0 0 10px; font-size: var(--fs-small); color: var(--ink-3); }
+.ls-checkout-hint--full { grid-column: 1 / -1; align-self: start; }
+/* Kassen: skift butik ved afhentning (lib/shop/routing.ts) */
+.ls-store-switch { grid-column: 1 / -1; margin-top: -4px; }
+.ls-link-btn {
+  background: none; border: 0; padding: 0; cursor: pointer;
+  font: inherit; font-size: var(--fs-small); font-weight: 600; color: var(--navy); text-decoration: underline;
+}
+.ls-store-switch ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ls-store-switch label {
+  display: flex; align-items: flex-start; gap: 10px; cursor: pointer;
+  border: 1px solid var(--line); padding: 10px 12px;
+}
+.ls-store-switch label.active { border-color: var(--navy); background: var(--paper); }
+.ls-store-switch input { accent-color: var(--navy); margin: 3px 0 0; }
+.ls-store-switch span { display: flex; flex-direction: column; min-width: 0; }
+.ls-store-switch strong { font-size: var(--fs-small); font-weight: 600; color: var(--ink); }
+.ls-store-switch small { font-size: var(--fs-small); color: var(--ink-3); }
 .ls-check { display: flex; align-items: flex-start; gap: 10px; font-size: var(--fs-small); color: var(--ink-2); cursor: pointer; }
 .ls-check input { margin-top: 3px; accent-color: var(--navy); flex-shrink: 0; }
 .ls-checkout-lines { list-style: none; margin: 0 0 12px; padding: 0 0 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
@@ -1164,6 +1182,7 @@
 /* ── ORDREBEKRÆFTELSE ────────────────────────────────────────── */
 .ls-confirm { max-width: 860px; margin: 0 auto; padding: 32px 0 0; }
 .ls-confirm-hero { text-align: center; margin-bottom: 20px; }
+.ls-confirm-byline { margin: 0 0 6px; font-size: var(--fs-small); font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-2); }
 .ls-confirm-check {
   width: 56px; height: 56px; margin: 0 auto 14px;
   border-radius: 50%;

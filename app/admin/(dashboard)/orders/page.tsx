@@ -10,6 +10,16 @@ import { getStore, pickupPlaceHtml, type StoreInfo } from '@/lib/shop/store'
 import { orderedQty, type OrderedEntry } from '@/lib/purchasing'
 import { parseCardInput, rememberCard, maskCard } from '@/lib/payment-refs'
 import { orderSourceLabel } from '@/lib/order-source'
+import { storeForOrder, storeAddress } from '@/lib/stores'
+import { hoursLine } from '@/lib/shop/store-context'
+
+// Afhentningsstedet = butikken der ejer ordren (migration 091); ellers Butiksoplysninger
+async function pickupStoreInfo(orderId: string): Promise<StoreInfo> {
+  const [settings, shop] = await Promise.all([getStore(), storeForOrder(orderId)])
+  return shop
+    ? { ...settings, name: shop.name, address: storeAddress(shop) ?? settings.address, openingHours: hoursLine(shop.opening_hours) || settings.openingHours }
+    : settings
+}
 
 export const dynamic = 'force-dynamic'
 
@@ -88,7 +98,7 @@ async function markReady(formData: FormData) {
     await supabase.from('orders').update({ status: 'ready', updated_at: new Date().toISOString() }).eq('id', id)
   } else {
     const to = o.email ?? (o.customer_info as Customer)?.email
-    if (to) await sendEmail(to, `Din ordre ${o.order_number} er klar til afhentning`, readyEmailHtml(o, await siteUrl(), await getStore())).catch(() => false)
+    if (to) await sendEmail(to, `Din ordre ${o.order_number} er klar til afhentning`, readyEmailHtml(o, await siteUrl(), await pickupStoreInfo(o.id))).catch(() => false)
   }
   revalidatePath('/admin/orders')
 }

@@ -5,6 +5,8 @@ import { createServiceClient } from '@/lib/supabase/server'
 import { SHIPPING_METHODS, isShippingMethod } from '@/lib/shop/shipping'
 import { fmtKr } from '@/lib/shop/email'
 import { getStore } from '@/lib/shop/store'
+import { storeForOrder, storeByline, storeAddress } from '@/lib/stores'
+import { hoursLine } from '@/lib/shop/store-context'
 import { ClearCart } from './_clear-cart'
 
 export const dynamic = 'force-dynamic'
@@ -33,6 +35,11 @@ export default async function ConfirmationPage({
     .maybeSingle()
   if (!order) notFound()
 
+  // Butikken, der ejer ordren (pakker og sender, eller udleverer) — "Kronborg Marine Bådudstyr by LoveSailing.dk"
+  const shop     = await storeForOrder(order.id)
+  const pickupAt = shop
+    ? { name: shop.name, address: storeAddress(shop), hours: hoursLine(shop.opening_hours) || null }
+    : { name: STORE.name, address: STORE.address, hours: STORE.openingHours }
   const lines    = (order.line_items ?? []) as Line[]
   const customer = (order.customer_info ?? {}) as Customer
   const method   = isShippingMethod(order.shipping_method) ? order.shipping_method : 'delivery'
@@ -43,6 +50,7 @@ export default async function ConfirmationPage({
 
       <div className="ls-confirm-hero">
         <div className="ls-confirm-check">✓</div>
+        {shop && <p className="ls-confirm-byline">{storeByline(shop)}</p>}
         <h1>Tak for din ordre, {customer.name?.split(' ')[0]}</h1>
         <p>Ordrenummer <strong>{order.order_number}</strong> · bekræftelse sendt til {customer.email}</p>
       </div>
@@ -53,8 +61,8 @@ export default async function ConfirmationPage({
             ? <>Dine varer er <strong>klar til afhentning</strong>. </>
             : <>Vi sender en mail, når dine varer er klar til afhentning. </>}
           Du betaler {fmtKr(Number(order.order_total))} i butikken, når du henter dem.
-          {STORE.address && <><br />{STORE.name}, {STORE.address}</>}
-          {STORE.openingHours && <><br />Åbent: {STORE.openingHours}</>}
+          {pickupAt.address && <><br />{pickupAt.name}, {pickupAt.address}</>}
+          {pickupAt.hours && <><br />Åbent: {pickupAt.hours}</>}
         </p>
       ) : order.payment_status === 'authorized' ? (
         <p className="ls-confirm-note">
@@ -96,6 +104,14 @@ export default async function ConfirmationPage({
 
         <section className="ls-cart-summary" style={{ position: 'static' }}>
           <h2>{method === 'pickup' ? 'Afhentning' : 'Leveres til'}</h2>
+          {method === 'pickup' && (
+            <address className="ls-confirm-address" style={{ marginBottom: 12 }}>
+              <strong>{pickupAt.name}</strong>
+              {pickupAt.address && <><br />{pickupAt.address}</>}
+              {pickupAt.hours && <><br />Åbent: {pickupAt.hours}</>}
+            </address>
+          )}
+          {method === 'delivery' && shop && <p className="ls-confirm-address" style={{ marginBottom: 8 }}>Sendes fra {shop.name}</p>}
           <address className="ls-confirm-address">
             {customer.name}<br />
             {method === 'delivery' && <>{customer.address}<br />{customer.postcode} {customer.city}<br /></>}

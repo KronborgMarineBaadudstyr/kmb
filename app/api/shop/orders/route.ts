@@ -8,6 +8,8 @@ import { payAtPickupEligible } from '@/lib/shop/customers'
 import { sendOrderConfirmation } from '@/lib/shop/order-email'
 import { getCurrentAdmin } from '@/lib/admin-auth'
 import { priceCart } from '@/lib/shop/cart-pricing'
+import { routeCheckout } from '@/lib/shop/routing'
+import { commissionFor } from '@/lib/shop/store-routing'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,8 +64,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Du skal acceptere handelsbetingelserne' }, { status: 400 })
   if (!customer.name || !customer.phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email))
     return NextResponse.json({ error: 'Udfyld navn, gyldig e-mail og telefon' }, { status: 400 })
-  if (method === 'delivery' && (!customer.address || !/^\d{4}$/.test(customer.postcode) || !customer.city))
-    return NextResponse.json({ error: 'Udfyld leveringsadresse med 4-cifret postnummer' }, { status: 400 })
+  // Postnummeret er påkrævet — det vælger butikken (lib/shop/routing.ts)
+  if (!/^\d{4}$/.test(customer.postcode))
+    return NextResponse.json({ error: 'Udfyld dit postnummer (4 cifre)' }, { status: 400 })
+  if (method === 'delivery' && (!customer.address || !customer.city))
+    return NextResponse.json({ error: 'Udfyld leveringsadresse og by' }, { status: 400 })
 
   const rawItems = Array.isArray(body.items) ? body.items as InItem[] : []
   const items = rawItems
@@ -99,6 +104,31 @@ export async function POST(request: Request) {
   const shipping = shippingCost(subtotal, method)
   const total    = Math.round((subtotal + shipping) * 100) / 100
 
+  // Hvilken butik får ordren? Regnes ud her — kassens forslag er kun et ønske (pickup_store_id)
+  const fulfillment = method === 'pickup' ? 'pickup' as const : 'ship' as const
+  const routed = await routeCheckout({
+    postcode: customer.postcode, items, fulfillment, shopUserId: sessionUser?.id,
+    pickupStoreId: typeof body.pickup_store_id === 'string' ? body.pickup_store_id : null,
+    lockedStoreId: pricing.lockedStoreId,
+  })
+  const decision = routed.decision
+  const store = decision ? routed.stores.find(s => s.id === decision.store_id) ?? null : null
+  if (pricing.lockedStoreId && store?.id !== pricing.lockedStoreId)
+    return NextResponse.json({ error: 'Butikkens restsalgspriser gælder kun ved køb fra butikken. Gå tilbage til butikkens side og prøv igen.' }, { status: 409 })
+  const commission = store ? commissionFor(store, fulfillment, subtotal) : null
+  const storeFields = store && decision ? {
+    store_id:          store.id,
+    fulfillment,
+    commission_pct:    commission!.pct,
+    commission_fixed:  commission!.fixed,
+    commission_amount: commission!.amount,
+    routing: {
+      reason: decision.reason, postcode: decision.postcode, located: routed.postcodeKnown,
+      requested_store_id: typeof body.pickup_store_id === 'string' ? body.pickup_store_id : null,
+      candidates: decision.candidates, at: new Date().toISOString(),
+    },
+  } : {}
+
   // Indlogget kunde ejer ordren; ellers opret/find kunden på e-mail.
   // Marketing-samtykke kan kun gives her, aldrig trækkes tilbage.
   const user = sessionUser
@@ -115,9 +145,10 @@ export async function POST(request: Request) {
   }
 
   const accessToken = randomBytes(24).toString('hex')
-  const { data: order, error } = await supabase
+  const insertOrder = (extra: Record<string, unknown>) => supabase
     .from('orders')
     .insert({
+      ...extra,
       source:          'webshop',
       status:          'pending',
       payment_status:  'unpaid',
@@ -136,9 +167,19 @@ export async function POST(request: Request) {
     })
     .select('id, order_number, access_token')
     .single()
+  let { data: order, error } = await insertOrder(storeFields)
+  // Før migration 091 findes butikskolonnerne ikke — ordren oprettes som før (hovedlageret)
+  if (error && Object.keys(storeFields).length && (error.code === '42703' || error.code === 'PGRST204'))
+    ({ data: order, error } = await insertOrder({}))
 
   if (error || !order) {
     return NextResponse.json({ error: 'Ordren kunne ikke oprettes. Prøv igen.' }, { status: 500 })
+  }
+
+  // Kundens første lokale butik (afhentning, eller en butik der sender) bliver kundens primære butik.
+  // Kunden er stadig kendt i alle butikker.
+  if (store && user?.id && (fulfillment === 'pickup' || !store.is_main)) {
+    await supabase.from('shop_users').update({ primary_store_id: store.id }).eq('id', user.id).is('primary_store_id', null)
   }
 
   // Reservér fra eget lager. Fejler det, er ordren stadig gyldig — admin kan reservere via status.

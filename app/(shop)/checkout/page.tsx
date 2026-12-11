@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import { cookies } from 'next/headers'
+import { LOCATION_COOKIE, isPostcode } from '@/lib/shop/routing'
 import { getShopUser } from '@/lib/shop/auth'
 import { payAtPickupEligible, contactDefaults } from '@/lib/shop/customers'
 import { onlinePaymentAvailable } from '@/lib/shop/payment'
@@ -17,6 +19,9 @@ export default async function CheckoutPage() {
         payAtPickup: await payAtPickupEligible(user.id),
       }
     : null
+  // Postnummeret fra sidste besøg i kassen (vælger butik, før kunden har tastet noget)
+  const remembered = (await cookies()).get(LOCATION_COOKIE)?.value
   // Swedbank Pay i testmiljø: kun admins ser online betaling
-  return <CheckoutForm account={account} onlineAvailable={await onlinePaymentAvailable(!!admin)} />
+  return <CheckoutForm account={account} onlineAvailable={await onlinePaymentAvailable(!!admin)}
+    rememberedPostcode={isPostcode(remembered) ? remembered : ''} />
 }

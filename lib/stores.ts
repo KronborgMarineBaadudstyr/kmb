@@ -111,3 +111,17 @@ export async function stockByStore(productIds: string[]): Promise<Map<string, Ma
 export function storeByline(store: Pick<Store, 'name'> | null | undefined): string {
   return store ? `${store.name} by LoveSailing.dk` : 'LoveSailing.dk'
 }
+
+/** Butikken, der ejer en ordre (null før migration 091 eller uden butik). */
+export async function storeForOrder(orderId: string): Promise<Store | null> {
+  const supabase = createServiceClient()
+  const { data, error } = await supabase.from('orders').select('store_id').eq('id', orderId).maybeSingle()
+  if (error || !data?.store_id) return null
+  const { data: s } = await supabase.from('stores').select('*').eq('id', data.store_id).maybeSingle()
+  return (s as Store | null) ?? null
+}
+
+/** "Kongevejen 1, 3000 Helsingør" */
+export function storeAddress(s: Pick<Store, 'address' | 'postal_code' | 'city'>): string | null {
+  return [s.address, [s.postal_code, s.city].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null
+}
