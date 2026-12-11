@@ -10,9 +10,9 @@
  * - Indkøbspris er ekskl. moms, Vejl. udsalgspris inkl. moms (alle nye leverandører, Kåre 4/12) — begge hele kroner
  * - Stregkode = EAN; ca. 55 varer har ingen
  * - Ingen lager, kategorier, billeder, beskrivelser eller minimumsordre i filen
- * - Mål står kun i varenavnet og i forskellige enheder ("300 mm", "ø50x240mm", "6''", "1,65kg") — de læses
- *   IKKE ud af navnet, så vi ikke gætter forkert
- * - Brand sættes ikke: listen blander Delites egne varer med andre mærker (fx "VION", "E.S. Sørensen")
+ * - Mål står kun i varenavnet ("300 mm", "ø50x240mm", "6''", "1,65kg") — motoren læser dem selv ud (measures-from-text.ts)
+ * - Brand pr. vare: filen har intet brand-felt, så motoren finder det i navnet ud fra kendte brands
+ *   (listen blander Delites egne varer med fx "VION", "Altitude", "E.S. Sørensen")
  *
  * Kolonnerne findes ud fra overskrifterne, ikke placeringen, så en ny årgang med flyttede kolonner stadig læses.
  */

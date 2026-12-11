@@ -23,6 +23,8 @@ import {
 import { flagRecentlyImportedForReview } from '@/lib/review-checker'
 import { batchEanLookup, type EanMatch } from './ean-lookup'
 import { loadImportState, writeBatch, type WriteItem } from './batch-writer'
+import { measuresFromText } from './measures-from-text'
+import { extractBrand, type KnownBrand } from '@/lib/extract-brand'
 
 // ── Fælles vareformat ─────────────────────────────────────────────────────────
 
@@ -33,9 +35,12 @@ import { loadImportState, writeBatch, type WriteItem } from './batch-writer'
  *                             Alle nye leverandører opgiver vejl. pris inkl. moms (Kåre, 4/12) — kun Kap-Horn er
  *                             ekskl. og ganges med 1,25 i sin egen importør.
  * Lager: rå tal fra filen (null = filen har intet lager) — motoren runder med stockQty().
- * Mål: angives altid MED enhed (`Measure`), fordi leverandørerne bruger forskellige enheder — importøren skal
- *   vide, hvad filen bruger, og må ikke gætte. Motoren omregner til kg og cm (products.weight/length/width/height).
- *   Står målene kun i varenavnet (fx "ø190mm"), lades de være — de læses ikke ud af navnet.
+ * Mål: har filen egne målfelter, angives de MED den enhed filen bruger (`Measure`) — motoren omregner til kg og cm
+ *   (products.weight/length/width/height). Mangler de, udleder motoren selv mål fra varenavnet
+ *   (`measuresFromText()`): vægt, mål med ord foran og L × B × H bliver til produktets felter; diameter og andre
+ *   mål gemmes som fundne mål (`extra_data.measures`). Vi stiller ingen krav til leverandørens fil.
+ * Brand: pr. vare. Har filen et brand, bruges det; ellers findes det i varenavnet ud fra kendte brands
+ *   (`known_brands` + aliasser, `extractBrand()`). `extra_data.brand_source` = 'feed' | 'name'.
  * Minimumsordre (moq) hører til bestilling hos leverandøren: sæt den kun, når filen faktisk har den.
  * Kategorier: leverandørens egne, øverst først — gemmes som leverandørinfo og læres til vores træ i Saml ens varer.
  */
@@ -110,13 +115,22 @@ export type ImportEngineProgress = {
 const positive = (n: number | null | undefined) => (n != null && Number.isFinite(n) && n > 0 ? n : null)
 const nonEmpty = <T,>(a: T[] | undefined) => (a && a.length ? a : null)
 
-export function toWriteItem(item: NormalizedItem, supplierId: string, match: EanMatch | null): WriteItem {
+export function toWriteItem(item: NormalizedItem, supplierId: string, match: EanMatch | null, brands: KnownBrand[] = []): WriteItem {
   const qty    = item.stock_quantity != null ? stockQty(item.stock_quantity) : null
   const images = (item.images ?? []).map((img, i) => ({
     url: img.url, alt: img.alt ?? item.name, is_primary: img.is_primary ?? i === 0,
   }))
   const categories = item.categories ?? []
-  const dims = { weight: toKg(item.weight), length: toCm(item.length), width: toCm(item.width), height: toCm(item.height) }
+  // Filens egne mål først; ellers dem vi selv kan læse ud af navnet
+  const fromName = measuresFromText(item.name)
+  const dims = {
+    weight: toKg(item.weight) ?? fromName.weight, length: toCm(item.length) ?? fromName.length,
+    width:  toCm(item.width)  ?? fromName.width,  height: toCm(item.height) ?? fromName.height,
+  }
+  const measures = fromName.measures.length ? fromName.measures : null
+  const feedBrand = item.brand?.trim() || null
+  const brand = feedBrand ?? extractBrand(item.name, brands)
+  const brandSource = feedBrand ? 'feed' : brand ? 'name' : null
 
   const supplier: Record<string, unknown> = {
     supplier_id:                 supplierId,
@@ -139,7 +153,9 @@ export function toWriteItem(item: NormalizedItem, supplierId: string, match: Ean
     ...(item.moq && item.moq > 0 ? { moq: Math.round(item.moq) } : {}),
     extra_data: {
       ean:        item.ean,
-      brand:      item.brand ?? null,
+      brand,
+      brand_source: brandSource,
+      measures,
       unit_size:  item.unit_size ?? null,
       categories,
       ...item.extra_data,
@@ -181,7 +197,9 @@ export function toWriteItem(item: NormalizedItem, supplierId: string, match: Ean
         ...dims,                     // weight (kg), length/width/height (cm) — som Nye varer og Saml ens varer læser dem
         ...(item.moq && item.moq > 0 ? { moq: Math.round(item.moq) } : {}),
         categories,
-        brand:                       item.brand ?? null,
+        brand,
+        brand_source:                brandSource,
+        measures,                    // alle mål fundet i navnet (cm/kg) — også dem, der ikke blev til felter
         unit:                        item.unit ?? null,
         unit_size:                   item.unit_size ?? null,
         ean:                         item.ean,
@@ -242,6 +260,10 @@ export async function runSupplierImport({
   })
 
   const state = await loadImportState(supabase, supplierId)
+  // Kendte brands (til brand pr. vare ud fra navnet) — mangler tabellen, sættes brand kun fra filen
+  const { data: brandRows, error: brandErr } = await supabase.from('known_brands').select('id, name, aliases')
+  if (brandErr) console.warn(`[${source}] kendte brands kunne ikke hentes: ${brandErr.message}`)
+  const brands = ((brandRows ?? []) as KnownBrand[]).map(b => ({ ...b, aliases: b.aliases ?? [] }))
   const clock = batchClock(deadline)
 
   for (let i = 0; i < products.length; i += BATCH) {
@@ -255,7 +277,7 @@ export async function runSupplierImport({
     }
     const batch = products.slice(i, i + BATCH)
     const productByEan = await batchEanLookup(supabase, batch.flatMap(it => (it.ean ? [it.ean] : [])), supplierId)
-    const writeItems = batch.map(it => toWriteItem(it, supplierId, it.ean ? (productByEan[it.ean] ?? null) : null))
+    const writeItems = batch.map(it => toWriteItem(it, supplierId, it.ean ? (productByEan[it.ean] ?? null) : null, brands))
 
     const r = await writeBatch(supabase, state, writeItems, { supplierId, source, stampStock: stamp })
     processed += batch.length
