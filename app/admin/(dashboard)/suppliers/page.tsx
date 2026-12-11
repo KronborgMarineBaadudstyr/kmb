@@ -76,13 +76,14 @@ type ImportProgress = {
 }
 
 // Leverandører med implementeret import + evt. krav
-// Importen kører på serveren via cron-ruterne (lib/cron-schedule.ts) — samme vej som om natten. Kun HF Industri
-// importeres fra en fil, som uploades her (/api/import/hf-industri).
+// Importen kører på serveren via cron-ruterne (lib/cron-schedule.ts) — samme vej som om natten. HF Industri og
+// Delite importeres fra en fil, som uploades her (/api/import/hf-industri, /api/import/delite).
 const IMPORT_CONFIG: Record<string, { endpoint?: string; needsFtp?: boolean; needsFile?: boolean }> = {
   Engholm:              {},
   Palby:                { needsFtp: true },
   Scanmarine:           {},
   'HF Industri Marine': { endpoint: '/api/import/hf-industri', needsFile: true },
+  Delite:               { endpoint: '/api/import/delite',      needsFile: true },
   'Columbus Marine':    {},
   'Kap-Horn':           {},
 }
@@ -733,7 +734,7 @@ export default function SuppliersPage() {
                           <button
                             onClick={() => startFileImport(s)}
                             disabled={!!importing || !selectedFile[s.id]}
-                            title="Upload XLSX-fil fra HF Industri Marine og importer produkter. Matcher via EAN og sender ukendte til gennemgang."
+                            title={`Upload XLSX-prislisten fra ${s.name} og importer varerne. Matcher via EAN og sender ukendte til gennemgang.`}
                             className="px-4 py-2 text-sm bg-gray-900 text-white rounded-lg hover:bg-gray-700 disabled:opacity-40"
                           >
                             Upload & Importér
