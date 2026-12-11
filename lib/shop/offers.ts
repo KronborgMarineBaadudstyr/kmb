@@ -1,4 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
+import { currentStore } from '@/lib/shop/store-context'
 
 // Tilbud i shoppen — efter prismærkningsbekendtgørelsen § 9 a og Forbrugerombudsmandens retningslinjer for
 // prismarkedsføring (2022, punkt 3–4):
@@ -12,6 +13,9 @@ import { createServiceClient } from '@/lib/supabase/server'
 // udsolgt (ingen tidsgrænse og ingen slutdato krævet). Der må ikke tilføres nye varer; tilbuddet forsvinder, når
 // det ledige egne lager er 0. Førprisen og 30-dagesreglen for normalprisen gælder stadig.
 // Kilde: kampagner af typen 'individual' med status 'active' og start-/slutdato (campaigns + campaign_products).
+// Butikkernes egne kampagner (campaigns.store_id, migration 094) er restsalg af butikkens eget lager: de gælder kun
+// i butikkens udgave af shoppen (lib/shop/store-context.ts), kun mens butikken har ledigt lager, og uden slutdato.
+// Førprisen og 30-dagesreglen gælder også her. En ordre med butikkens pris går altid til butikken.
 
 const DAY = 86_400_000
 
@@ -27,6 +31,7 @@ export type CampaignRef = CampaignDiscount & {
   status:      string
   start_date:  string                // YYYY-MM-DD (dansk dato)
   end_date:    string | null
+  store_id:    string | null         // null = LoveSailing.dk; ellers butikkens egen restsalgskampagne
 }
 
 export type ShopOffer = {
@@ -37,6 +42,9 @@ export type ShopOffer = {
   end_date:   string | null
   start_date: string
   campaign:   string
+  store_id?:   string                // butikkens egen pris — kun når varen sælges fra den butik
+  store_free?: number                // butikkens ledige lager (prisen gælder højst for så mange stk.)
+  fallback?:   ShopOffer | null      // tilbuddet uden butikkens pris (når kunden vil have flere, end butikken har)
 }
 
 export type OfferCheck = {
@@ -142,16 +150,19 @@ export function evaluateOffer(input: {
 type CpRow = {
   product_id: string; sale_price: number | null
   campaigns: { id: string; name: string; type: string; discount_type: string; discount_value: number | null
-    start_date: string | null; end_date: string | null; status: string } | null
+    start_date: string | null; end_date: string | null; status: string; store_id?: string | null } | null
 }
 
 export async function campaignsForProducts(productIds: string[]): Promise<Map<string, CampaignRef[]>> {
   const out = new Map<string, CampaignRef[]>()
   if (!productIds.length) return out
-  const { data, error } = await createServiceClient().from('campaign_products')
-    .select('product_id, sale_price, campaigns!inner ( id, name, type, discount_type, discount_value, start_date, end_date, status )')
+  const query = (cols: string) => createServiceClient().from('campaign_products')
+    .select(`product_id, sale_price, campaigns!inner ( ${cols} )`)
     .in('product_id', productIds)
     .eq('campaigns.type', 'individual')
+  const BASE = 'id, name, type, discount_type, discount_value, start_date, end_date, status'
+  let { data, error } = await query(`${BASE}, store_id`)
+  if (error) ({ data, error } = await query(BASE))          // før migration 094
   if (error) { console.error('offers/campaigns:', error.message); return out }
   for (const r of (data ?? []) as unknown as CpRow[]) {
     const c = r.campaigns
@@ -160,6 +171,7 @@ export async function campaignsForProducts(productIds: string[]): Promise<Map<st
     list.push({
       campaign_id: c.id, name: c.name, status: c.status, start_date: c.start_date, end_date: c.end_date,
       discount_type: c.discount_type, discount_value: c.discount_value, override: r.sale_price,
+      store_id: c.store_id ?? null,
     })
     out.set(r.product_id, list)
   }
@@ -171,16 +183,20 @@ const key = (e: { productId: string; variantId: string | null }) => `${e.product
 
 // Gældende tilbud for en række varer (kort, produktside, kasse). Kun tilbud der opfylder reglerne.
 // ownPrice: varianten har sin egen salgspris (ellers bruges produktets prishistorik).
-export async function getOffers(entities: OfferEntity[], now = new Date()): Promise<Map<string, ShopOffer>> {
+// storeId: butikkens udgave af shoppen (standard: den aktuelle forespørgsels butik). Butikkens egne
+// restsalgskampagner vinder over LoveSailings tilbud, så længe butikken har varen på ledigt lager.
+export async function getOffers(entities: OfferEntity[], now = new Date(), opts: { storeId?: string | null } = {}): Promise<Map<string, ShopOffer>> {
   const result = new Map<string, ShopOffer>()
   const valid = entities.filter(e => (e.normal ?? 0) > 0)
   if (!valid.length) return result
+  const storeId = opts.storeId !== undefined ? opts.storeId : (await currentStore())?.id ?? null
   const today = todayDk(now)
   const byProduct = await campaignsForProducts([...new Set(valid.map(e => e.productId))])
-  const activeFor = (pid: string) => (byProduct.get(pid) ?? [])
-    .filter(c => c.status === 'active' && c.start_date <= today && (!c.end_date || c.end_date >= today))
-    .sort((a, b) => b.start_date.localeCompare(a.start_date))[0] ?? null
-  const withOffer = valid.filter(e => activeFor(e.productId))
+  const live = (c: CampaignRef) => c.status === 'active' && c.start_date <= today && (!c.end_date || c.end_date >= today)
+  const newest = (list: CampaignRef[]) => list.sort((a, b) => b.start_date.localeCompare(a.start_date))[0] ?? null
+  const globalFor = (pid: string) => newest((byProduct.get(pid) ?? []).filter(c => !c.store_id && live(c)))
+  const storeFor  = (pid: string) => storeId ? newest((byProduct.get(pid) ?? []).filter(c => c.store_id === storeId && live(c))) : null
+  const withOffer = valid.filter(e => globalFor(e.productId) || storeFor(e.productId))
   if (!withOffer.length) return result
 
   const { data: hist, error } = await createServiceClient().from('price_history')
@@ -191,23 +207,51 @@ export async function getOffers(entities: OfferEntity[], now = new Date()): Prom
     .limit(5000)
   if (error) { console.error('offers/history:', error.message); return result }
   const rows = (hist ?? []) as (HistoryRow & { product_id: string; variant_id: string | null })[]
-  const clearance = await clearanceStock(withOffer)
+  const storeEntities = withOffer.filter(e => storeFor(e.productId))
+  const [clearance, storeFree] = await Promise.all([
+    clearanceStock(withOffer.filter(e => globalFor(e.productId))),
+    storeId && storeEntities.length ? storeFreeStock(storeId, storeEntities) : Promise.resolve(new Map<string, number>()),
+  ])
 
-  for (const e of withOffer) {
-    const c = activeFor(e.productId)!
+  const evaluate = (e: OfferEntity, c: CampaignRef, isClearance: boolean): ShopOffer | null => {
     const histKey = e.variantId && e.ownPrice !== false ? e.variantId : null
     const history = rows.filter(r => r.product_id === e.productId && (r.variant_id ?? null) === histKey)
-    const earlier = (byProduct.get(e.productId) ?? []).filter(o => o.campaign_id !== c.campaign_id)
+    // Tidligere tilbud i samme sammenhæng tæller med i førprisen (LoveSailings + butikkens egne)
+    const earlier = (byProduct.get(e.productId) ?? [])
+      .filter(o => o.campaign_id !== c.campaign_id && (!o.store_id || o.store_id === storeId))
       .map(o => ({ start_date: o.start_date, end_date: o.end_date, price: offerPrice(o, e.normal!, !!e.variantId) }))
-    const isClearance = clearance.has(key(e))
     const check = evaluateOffer({ campaign: c, normal: e.normal!, isVariant: !!e.variantId, history, earlier, clearance: isClearance })
-    if (!check.ok || check.price == null || check.before == null) continue
-    result.set(key(e), {
+    if (!check.ok || check.price == null || check.before == null) return null
+    return {
       price: check.price, before: check.before, save: round2(check.before - check.price), clearance: isClearance,
       start_date: c.start_date, end_date: isClearance ? null : c.end_date, campaign: c.name,
-    })
+    }
+  }
+
+  for (const e of withOffer) {
+    const g = globalFor(e.productId)
+    const global = g ? evaluate(e, g, clearance.has(key(e))) : null
+    const sc = storeFor(e.productId)
+    const free = storeFree.get(key(e)) ?? 0
+    const own = sc && free > 0 ? evaluate(e, sc, true) : null
+    const pick = own && (!global || own.price < global.price)
+      ? { ...own, store_id: storeId!, store_free: free, fallback: global }
+      : global
+    if (pick) result.set(key(e), pick)
   }
   return result
+}
+
+// Butikkens ledige lager (beholdning − reserveret) for varerne: nøgle produkt|variant → antal
+export async function storeFreeStock(storeId: string, entities: { productId: string; variantId: string | null }[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const { data, error } = await createServiceClient().from('store_stock')
+    .select('product_id, variant_id, quantity, reserved')
+    .eq('store_id', storeId).in('product_id', [...new Set(entities.map(e => e.productId))])
+  if (error) return out
+  for (const r of (data ?? []) as { product_id: string; variant_id: string | null; quantity: number; reserved: number }[])
+    out.set(key({ productId: r.product_id, variantId: r.variant_id }), Math.max(0, (r.quantity ?? 0) - (r.reserved ?? 0)))
+  return out
 }
 
 export const offerKey = key
@@ -260,7 +304,7 @@ export type ComplianceRow = {
   normal_days: number; max_days: number
 }
 export type CampaignCompliance = {
-  id: string; name: string; status: string; start_date: string | null; end_date: string | null
+  id: string; name: string; status: string; store_id: string | null; start_date: string | null; end_date: string | null
   discount_type: string; discount_value: number | null; days: number
   state: 'kladde' | 'kommende' | 'aktiv' | 'afsluttet'
   rows: ComplianceRow[]
@@ -270,15 +314,18 @@ export async function campaignCompliance(now = new Date()): Promise<CampaignComp
   const supabase = createServiceClient()
   const today = todayDk(now)
   const since = todayDk(new Date(now.getTime() - 30 * DAY))
-  const { data: camps, error } = await supabase.from('campaigns')
-    .select('id, name, status, type, discount_type, discount_value, start_date, end_date, campaign_products ( product_id, sale_price )')
+  const query = (extra: string) => supabase.from('campaigns')
+    .select(`id, name, status, type, discount_type, discount_value, start_date, end_date${extra}, campaign_products ( product_id, sale_price )`)
     .eq('type', 'individual')
     .or(`end_date.is.null,end_date.gte.${since}`)
     .order('start_date', { ascending: false, nullsFirst: true })
+  let { data: camps, error } = await query(', store_id')
+  if (error) ({ data: camps, error } = await query(''))      // før migration 094
   if (error) throw new Error(`Kunne ikke læse kampagner: ${error.message}`)
   type C = { id: string; name: string; status: string; discount_type: string; discount_value: number | null
-    start_date: string | null; end_date: string | null; campaign_products: { product_id: string; sale_price: number | null }[] }
-  const list = (camps ?? []) as C[]
+    start_date: string | null; end_date: string | null; store_id?: string | null
+    campaign_products: { product_id: string; sale_price: number | null }[] }
+  const list = (camps ?? []) as unknown as C[]
   const pids = [...new Set(list.flatMap(c => c.campaign_products.map(cp => cp.product_id)))]
   if (!pids.length) return list.map(c => shell(c, today, []))
 
@@ -311,6 +358,7 @@ export async function campaignCompliance(now = new Date()): Promise<CampaignComp
       const ref: CampaignRef = {
         campaign_id: c.id, name: c.name, status: c.status, start_date: c.start_date ?? today, end_date: c.end_date,
         discount_type: c.discount_type, discount_value: c.discount_value, override: cp.sale_price,
+        store_id: c.store_id ?? null,
       }
       const vs = vars.get(p.id) ?? []
       const targets = vs.length
@@ -321,10 +369,13 @@ export async function campaignCompliance(now = new Date()): Promise<CampaignComp
       for (const t of targets) {
         if (!(Number(t.normal) > 0)) { reasons.add('Varen har ingen salgspris'); continue }
         const hk = t.variantId && t.own ? t.variantId : null
-        const earlier = (byProduct.get(p.id) ?? []).filter(o => o.campaign_id !== c.id)
+        const earlier = (byProduct.get(p.id) ?? [])
+          .filter(o => o.campaign_id !== c.id && (!o.store_id || o.store_id === (c.store_id ?? null)))
           .map(o => ({ start_date: o.start_date, end_date: o.end_date, price: offerPrice(o, t.normal!, !!t.variantId) }))
-        const isClear = clearAll.has(key({ productId: p.id, variantId: t.variantId }))
-        if (isClear) reasons.add('Restsalg (udgået vare med eget lager) — må køre til udsolgt')
+        // Butikkens egen kampagne er altid restsalg af butikkens lager (vises kun mens butikken har varen)
+        const isClear = !!c.store_id || clearAll.has(key({ productId: p.id, variantId: t.variantId }))
+        if (c.store_id) reasons.add('Butikkens restsalg — vises kun i butikkens udgave af shoppen, mens butikken har varen på lager')
+        else if (isClear) reasons.add('Restsalg (udgået vare med eget lager) — må køre til udsolgt')
         const chk = evaluateOffer({ campaign: ref, normal: t.normal!, isVariant: !!t.variantId, earlier, clearance: isClear,
           history: hist.filter(h => h.product_id === p.id && (h.variant_id ?? null) === hk) })
         first ??= chk
@@ -345,11 +396,11 @@ export async function campaignCompliance(now = new Date()): Promise<CampaignComp
 }
 
 function shell(c: { id: string; name: string; status: string; discount_type: string; discount_value: number | null
-  start_date: string | null; end_date: string | null }, today: string, rows: ComplianceRow[]): CampaignCompliance {
+  start_date: string | null; end_date: string | null; store_id?: string | null }, today: string, rows: ComplianceRow[]): CampaignCompliance {
   const days = c.start_date && c.end_date ? Math.round((dayMs(c.end_date) - dayMs(c.start_date)) / DAY) + 1 : 0
   const state: CampaignCompliance['state'] = c.status === 'draft' ? 'kladde'
     : c.start_date && c.start_date > today ? 'kommende'
     : c.status === 'ended' || (c.end_date && c.end_date < today) ? 'afsluttet' : 'aktiv'
-  return { id: c.id, name: c.name, status: c.status, start_date: c.start_date, end_date: c.end_date,
+  return { id: c.id, name: c.name, status: c.status, store_id: c.store_id ?? null, start_date: c.start_date, end_date: c.end_date,
     discount_type: c.discount_type, discount_value: c.discount_value, days, state, rows }
 }

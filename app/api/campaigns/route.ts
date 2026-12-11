@@ -66,6 +66,7 @@ export async function POST(request: Request) {
     discount_pct,
     products: productItems = [],
     apply_prices = false,
+    store_id,
   } = body as {
     name: string; description?: string
     record_type?: 'bundle' | 'campaign'
@@ -77,7 +78,13 @@ export async function POST(request: Request) {
     starts_at?: string; ends_at?: string
     products: Array<{ product_id: string; sales_price: number; sale_price?: number }>
     apply_prices: boolean
+    store_id?: string | null
   }
+
+  // Butikkens egen kampagne (migration 094): kun restsalg (type tilbud) på butikkens eget lager
+  const storeId = typeof store_id === 'string' && /^[0-9a-f-]{36}$/i.test(store_id) ? store_id : null
+  if (storeId && (type !== 'individual' || record_type !== 'campaign'))
+    return NextResponse.json({ error: 'En butik kan kun køre restsalg (tilbud) på sit eget lager' }, { status: 400 })
 
   if (!name?.trim()) return NextResponse.json({ error: 'Navn er påkrævet' }, { status: 400 })
 
@@ -95,6 +102,7 @@ export async function POST(request: Request) {
       ends_at:    ends_at    || end_date   || null,
       status,
       ...(is_active !== undefined ? { is_active } : {}),
+      ...(storeId ? { store_id: storeId } : {}),
     })
     .select()
     .single()

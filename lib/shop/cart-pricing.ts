@@ -12,7 +12,7 @@ export type CartPricedLine = {
   product_id: string; variant_id: string | null
   sku: string; name: string; image: string | null
   qty: number; price: number; line_total: number
-  offer?: { before: number; campaign: string; normal: number }
+  offer?: { before: number; campaign: string; normal: number; store_id?: string }   // store_id: butikkens egen restsalgspris
   deal?: { id: string; name: string; kind: 'qty' | 'kit'; unit_before: number }
 }
 export type CartPricing = {
@@ -22,6 +22,7 @@ export type CartPricing = {
   lines: CartPricedLine[]
   applied: (AppliedDeal & { claim: boolean })[]   // claim: må besparelsen vises (enkeltpriser gældende i 30 dage)
   subtotal: number
+  lockedStoreId: string | null          // kurven har en butiks egne priser → ordren skal gå til den butik
 } | { ok: false; error: string }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -33,7 +34,8 @@ export function parseCartId(id: string): { productId: string; variantId: string 
   return { productId, variantId }
 }
 
-export async function priceCart(items: CartItemIn[]): Promise<CartPricing> {
+// storeId: butikkens udgave af shoppen (standard: den aktuelle forespørgsels butik, lib/shop/store-context.ts)
+export async function priceCart(items: CartItemIn[], opts: { storeId?: string | null } = {}): Promise<CartPricing> {
   const parsed = items.map(i => ({ ...i, ...parseCartId(i.id)! }))
   if (items.some(i => !parseCartId(i.id))) return { ok: false, error: 'Ugyldig vare i kurven' }
   const supabase = createServiceClient()
@@ -67,7 +69,7 @@ export async function priceCart(items: CartItemIn[]): Promise<CartPricing> {
     productId: it.productId, variantId: it.variantId, normal: normalOf(it),
     ownPrice: it.variantId ? vMap.get(it.variantId)?.sales_price != null : undefined,
   }))
-  const [offers, deals] = await Promise.all([getOffers(entities), getDeals(productIds)])
+  const [offers, deals] = await Promise.all([getOffers(entities, new Date(), opts), getDeals(productIds)])
 
   const base: Record<string, number> = {}
   const unavailable: string[] = []
@@ -80,7 +82,9 @@ export async function priceCart(items: CartItemIn[]): Promise<CartPricing> {
     const sellable = p && !['archived', 'rejected'].includes(p.status)
       && (!it.variantId || (v && v.product_id === p.id && v.status === 'active'))
     const normal = normalOf(it)
-    const offer = offers.get(offerKey(entities[n])) ?? null
+    let offer = offers.get(offerKey(entities[n])) ?? null
+    // Butikkens restsalgspris gælder kun, hvis butikken har nok på lager til hele linjen
+    if (offer?.store_id && it.qty > (offer.store_free ?? 0)) offer = offer.fallback ?? null
     const price = offer?.price ?? normal
     if (!p || !sellable || price == null || price <= 0) { unavailable.push(it.id); return }
     base[it.id] = price
@@ -91,7 +95,8 @@ export async function priceCart(items: CartItemIn[]): Promise<CartPricing> {
       sku: v?.internal_variant_sku ?? p.internal_sku,
       name: attrs ? `${p.name} — ${attrs}` : p.name,
       image: (imgs.find(i => i.is_primary) ?? [...imgs].sort((a, b) => a.position - b.position)[0])?.url ?? null,
-      ...(offer && normal != null ? { offer: { before: offer.before, campaign: offer.campaign, normal } } : {}),
+      ...(offer && normal != null ? { offer: { before: offer.before, campaign: offer.campaign, normal,
+        ...(offer.store_id ? { store_id: offer.store_id } : {}) } } : {}),
     })
     cartLines.push({ key: it.id, productId: p.id, variantId: v?.id ?? null, qty: it.qty, unit: price })
   })
@@ -115,5 +120,6 @@ export async function priceCart(items: CartItemIn[]): Promise<CartPricing> {
   return {
     ok: true, base, unavailable, lines, applied: appliedOut,
     subtotal: round2(lines.reduce((s, l) => s + l.line_total, 0)),
+    lockedStoreId: lines.find(l => l.offer?.store_id)?.offer?.store_id ?? null,
   }
 }

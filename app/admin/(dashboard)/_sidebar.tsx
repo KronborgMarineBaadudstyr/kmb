@@ -55,6 +55,7 @@ const navEntries: NavEntry[] = [
 
 // Kun for ejere
 const OWNER_ITEMS: NavItem[] = [
+  { href: '/admin/butikker',  label: 'Butikker',        icon: '🏬' },   // fysiske butikker, lager pr. butik, LoveSailings andel
   { href: '/admin/ai-noegle', label: 'AI-nøgle',        icon: '🗝' },
   { href: '/admin/sms',       label: 'SMS',             icon: '💬' },
   { href: '/admin/betaling',  label: 'Betaling',        icon: '💳' },

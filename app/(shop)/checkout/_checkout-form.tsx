@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCart, fmtPrice } from '../_cart'
 import { SHIPPING_METHODS, shippingCost, type ShippingMethod } from '@/lib/shop/shipping'
 import { useCartDeals, DealRows } from '../_cart-pricing'
@@ -14,13 +14,25 @@ type Account = { label: string; defaults: ContactDefaults; payAtPickup: boolean 
 const EMPTY: Form = { name: '', email: '', phone: '', address: '', postcode: '', city: '', note: '' }
 const LOGIN_HREF = '/konto?next=/checkout'
 
-export function CheckoutForm({ account, onlineAvailable }: { account: Account; onlineAvailable: boolean }) {
+// Butikker fra POST /api/shop/checkout/stores (lib/shop/routing.ts). Tom liste = ingen butikker sat op endnu.
+type PickupStore = { id: string; name: string; distance_km: number | null; covers: boolean; primary: boolean; address: string | null; hours: string | null }
+type StoreInfo = { ship: { store: { id: string; name: string } } | null; pickup: PickupStore[]; postcode_known: boolean; city: string | null; locked: boolean }
+const km = (d: number | null) => d == null ? '' : `, ${d < 10 ? d.toLocaleString('da-DK', { maximumFractionDigits: 1 }) : Math.round(d)} km`
+
+export function CheckoutForm({ account, onlineAvailable, rememberedPostcode = '' }: { account: Account; onlineAvailable: boolean; rememberedPostcode?: string }) {
   const { items, total, count, ready, remove, setPrice } = useCart()
   const canPickupPay = !!account?.payAtPickup
   // Uden login kan man vælge betal ved afhentning — knappen sender en så til login først
   const pickupSelectable = !account || canPickupPay
   const needsLogin = !account
-  const [form,      setForm]      = useState<Form>({ ...EMPTY, ...account?.defaults })
+  const [form,      setForm]      = useState<Form>(() => {
+    const f = { ...EMPTY, ...account?.defaults }
+    return f.postcode ? f : { ...f, postcode: rememberedPostcode }
+  })
+  const [stores,    setStores]    = useState<StoreInfo | null>(null)
+  const [pickupId,  setPickupId]  = useState<string | null>(null)
+  const [switching, setSwitching] = useState(false)
+  const pickedByUser = useRef(false)   // kundens eget valg af butik bevares, ellers følger standarden postnummeret
   const [payment,   setPayment]   = useState<PaymentMethod | null>(
     onlineAvailable ? 'online' : pickupSelectable ? 'pickup' : null)
   const [method,    setMethod]    = useState<ShippingMethod>(pickupSelectable && !onlineAvailable ? 'pickup' : 'delivery')
@@ -32,6 +44,30 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
   const { applied, net } = useCartDeals(items, total)
   const shipping   = shippingCost(net, method)
   const orderTotal = net + shipping
+  const postcodeOk = /^\d{4}$/.test(form.postcode)
+
+  // Butik til Send og Hent ud fra postnummer og kurv (serveren afgør igen ved bestilling)
+  const cartKey = items.map(i => `${i.id}:${i.qty}`).join(',')
+  useEffect(() => {
+    if (!ready || !items.length) return
+    const ctrl = new AbortController()
+    const t = setTimeout(() => {
+      fetch('/api/shop/checkout/stores', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
+        body: JSON.stringify({ postcode: postcodeOk ? form.postcode : null, items: items.map(i => ({ id: i.id, qty: i.qty })) }),
+      }).then(r => r.ok ? r.json() : null).then((j: StoreInfo | null) => {
+        if (!j) return
+        setStores(j)
+        setPickupId(cur => pickedByUser.current && j.pickup.some(p => p.id === cur) ? cur : j.pickup[0]?.id ?? null)
+        if (j.city) setForm(f => f.city ? f : { ...f, city: j.city! })
+      }).catch(() => {})
+    }, 250)
+    return () => { clearTimeout(t); ctrl.abort() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, cartKey, postcodeOk ? form.postcode : ''])
+
+  const pickupStore = stores?.pickup.find(p => p.id === pickupId) ?? null
+  const hasStores = !!stores && stores.pickup.length > 0
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(f => ({ ...f, [k]: e.target.value }))
 
@@ -57,6 +93,7 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
         body: JSON.stringify({
           items: items.map(i => ({ id: i.id, qty: i.qty, price: i.price })),
           customer: form, note: form.note, shipping_method: method, payment_method: payment,
+          pickup_store_id: method === 'pickup' ? pickupId : null,
           marketing, accept_terms: terms,
         }),
       })
@@ -145,15 +182,34 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
 
           <fieldset className="ls-checkout-section">
             <legend>Levering</legend>
+            <label className="ls-field ls-field--short">
+              <span>Postnr.</span>
+              <input required inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="postal-code"
+                value={form.postcode} onChange={set('postcode')} />
+            </label>
+            <p className="ls-checkout-hint">
+              {postcodeOk
+                ? (stores && !stores.postcode_known && hasStores ? 'Vi kender ikke postnummeret — tjek det, eller vælg butik herunder.' : 'Vi finder den nærmeste butik ud fra dit postnummer.')
+                : 'Skriv dit postnummer, så finder vi den nærmeste butik.'}
+            </p>
             {(Object.keys(SHIPPING_METHODS) as ShippingMethod[]).map(m => {
               const locked = payment === 'pickup' && m === 'delivery'
+              const label = !hasStores ? SHIPPING_METHODS[m].label
+                : m === 'delivery' ? 'Send til mig'
+                : pickupStore ? `Hent i ${pickupStore.name}${km(pickupStore.distance_km)}` : SHIPPING_METHODS.pickup.label
+              const desc = locked ? 'Ikke muligt ved betaling ved afhentning'
+                : !hasStores ? SHIPPING_METHODS[m].description
+                : m === 'delivery'
+                  ? [SHIPPING_METHODS.delivery.description, stores?.ship ? `sendes fra ${stores.ship.store.name}` : null].filter(Boolean).join(' · ')
+                  : [pickupStore?.address, pickupStore?.hours, pickupStore && !pickupStore.covers ? 'Det, butikken mangler, skaffer vi hjem til butikken' : 'Gratis — vi giver besked når varerne er klar']
+                      .filter(Boolean).join(' · ')
               return (
                 <label key={m} className={`ls-ship-option${method === m ? ' active' : ''}${locked ? ' disabled' : ''}`}>
                   <input type="radio" name="shipping" checked={method === m} disabled={locked}
                     onChange={() => chooseShipping(m)} />
                   <span className="ls-ship-option-text">
-                    <strong>{SHIPPING_METHODS[m].label}</strong>
-                    <small>{locked ? 'Ikke muligt ved betaling ved afhentning' : SHIPPING_METHODS[m].description}</small>
+                    <strong>{label}</strong>
+                    <small>{desc}</small>
                   </span>
                   <span className="ls-ship-option-price">
                     {shippingCost(net, m) === 0 ? 'Gratis' : fmtPrice(shippingCost(net, m))}
@@ -162,18 +218,40 @@ export function CheckoutForm({ account, onlineAvailable }: { account: Account; o
               )
             })}
 
+            {hasStores && method === 'pickup' && stores!.pickup.length > 1 && (
+              <div className="ls-store-switch">
+                <button type="button" className="ls-link-btn" onClick={() => setSwitching(v => !v)} aria-expanded={switching}>
+                  {switching ? 'Luk' : 'Skift butik'}
+                </button>
+                {switching && (
+                  <ul>
+                    {stores!.pickup.map(p => (
+                      <li key={p.id}>
+                        <label className={p.id === pickupId ? 'active' : ''}>
+                          <input type="radio" name="pickup_store" checked={p.id === pickupId}
+                            onChange={() => { pickedByUser.current = true; setPickupId(p.id); setSwitching(false) }} />
+                          <span>
+                            <strong>{p.name}{km(p.distance_km)}</strong>
+                            {p.address && <small>{p.address}</small>}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {stores?.locked && (
+              <p className="ls-checkout-hint ls-checkout-hint--full">Kurven har butikkens egne restsalgspriser, så ordren sendes fra eller hentes i butikken.</p>
+            )}
+
             {needsAddress && (
               <div className="ls-checkout-address">
                 <label className="ls-field ls-field--full">
                   <span>Adresse</span>
                   <input required autoComplete="street-address" value={form.address} onChange={set('address')} />
                 </label>
-                <label className="ls-field ls-field--short">
-                  <span>Postnr.</span>
-                  <input required inputMode="numeric" pattern="\d{4}" maxLength={4} autoComplete="postal-code"
-                    value={form.postcode} onChange={set('postcode')} />
-                </label>
-                <label className="ls-field">
+                <label className="ls-field ls-field--full">
                   <span>By</span>
                   <input required autoComplete="address-level2" value={form.city} onChange={set('city')} />
                 </label>

@@ -3,6 +3,7 @@ import { SHIPPING_METHODS, isShippingMethod } from '@/lib/shop/shipping'
 import { confirmationPath, type PaymentMethod } from '@/lib/shop/payment-methods'
 import { getStore, type StoreInfo } from '@/lib/shop/store'
 import { sendEmail, escapeHtml, siteUrl, fmtKr } from '@/lib/shop/email'
+import { storeForOrder, storeByline, storeAddress } from '@/lib/stores'
 
 // Ordrebekræftelsen. Betal ved afhentning: sendes når ordren oprettes.
 // Online betaling: sendes først, når betalingen er reserveret/gennemført (lib/shop/payment.ts → syncPayment).
@@ -18,15 +19,19 @@ export async function sendOrderConfirmation(orderId: string): Promise<boolean> {
   const link = `${await siteUrl()}${confirmationPath({ id: o.id, access_token: o.access_token })}`
   const method = isShippingMethod(o.shipping_method) ? o.shipping_method : 'delivery'
   const payment: PaymentMethod = o.payment_method === 'pickup' ? 'pickup' : 'online'
-  return sendEmail(to, `Ordrebekræftelse ${o.order_number} — LoveSailing`,
+  const [settings, shop] = await Promise.all([getStore(), storeForOrder(o.id)])
+  // Butikken der ejer ordren står som afsender i mailen og som afhentningssted
+  const store: StoreInfo = shop ? { ...settings, legalName: settings.legalName ?? settings.name, name: shop.name, address: storeAddress(shop) ?? settings.address } : settings
+  return sendEmail(to, `Ordrebekræftelse ${o.order_number} — ${shop ? storeByline(shop) : 'LoveSailing'}`,
     orderEmailHtml(o.order_number, (o.line_items ?? []) as Line[], Number(o.subtotal ?? 0), Number(o.shipping_total ?? 0),
-      Number(o.order_total), method, payment, o.payment_status, link, await getStore()),
+      Number(o.order_total), method, payment, o.payment_status, link, store, shop ? storeByline(shop) : null),
   ).catch(() => false)
 }
 
 function orderEmailHtml(
   orderNumber: string, lines: Line[], subtotal: number, shipping: number, total: number,
   method: 'delivery' | 'pickup', payment: PaymentMethod, paymentStatus: string, link: string, store: StoreInfo,
+  byline: string | null,
 ) {
   const rows = lines.map(l => `
     <tr>
@@ -35,6 +40,7 @@ function orderEmailHtml(
     </tr>`).join('')
   return `
     <div style="font-family:sans-serif;max-width:520px;margin:auto;color:#1a2543">
+      ${byline ? `<p style="font-size:13px;letter-spacing:1px;text-transform:uppercase;margin:0 0 4px">${escapeHtml(byline)}</p>` : ''}
       <h2>Tak for din ordre</h2>
       <p>Ordrenummer: <strong>${escapeHtml(orderNumber)}</strong></p>
       <table style="width:100%;border-collapse:collapse;font-size:14px">${rows}

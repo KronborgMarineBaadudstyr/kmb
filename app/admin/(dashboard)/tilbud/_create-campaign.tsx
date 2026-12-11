@@ -16,7 +16,9 @@ const KINDS: [Kind, string, string][] = [
 ]
 const kr = (n: number | null) => n == null ? '–' : n.toLocaleString('da-DK', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kr'
 
-export function CreateCampaign() {
+// stores: fysiske butikker (migration 090). En butik kan kun køre restsalg (tilbud) på sit eget lager —
+// vist og solgt kun i butikkens udgave af shoppen (lib/shop/store-context.ts), uden slutdato.
+export function CreateCampaign({ stores = [] }: { stores?: { id: string; name: string }[] }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [kind, setKind] = useState<Kind>('individual')
@@ -28,6 +30,8 @@ export function CreateCampaign() {
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const [active, setActive] = useState(true)
+  const [storeId, setStoreId] = useState('')
+  const storeSale = kind === 'individual' && !!storeId
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<P[]>([])
   const [picked, setPicked] = useState<P[]>([])
@@ -50,7 +54,8 @@ export function CreateCampaign() {
     if (!name.trim()) return setMsg('Giv kampagnen et navn')
     if (!picked.length) return setMsg('Vælg mindst én vare')
     if (kind === 'bundle_kit' && picked.length < 2) return setMsg('Et sæt skal have mindst 2 varer')
-    if (kind === 'individual' && (!start || !end)) return setMsg('Et tilbud skal have start- og slutdato (slutdatoen vises i shoppen)')
+    if (storeSale && !start) return setMsg('Restsalget skal have en startdato')
+    if (kind === 'individual' && !storeSale && (!start || !end)) return setMsg('Et tilbud skal have start- og slutdato (slutdatoen vises i shoppen)')
     if (kind !== 'bundle_kit' && !(Number(value) > 0)) return setMsg('Angiv rabatten')
     if (kind === 'bundle_kit' && !(Number(kitPrice) > 0) && !(Number(value) > 0)) return setMsg('Angiv sætpris eller procent')
     setBusy(true)
@@ -62,6 +67,7 @@ export function CreateCampaign() {
       kit_price: kind === 'bundle_kit' && Number(kitPrice) > 0 ? Number(kitPrice) : undefined,
       start_date: start || undefined, end_date: end || undefined,
       products: picked.map(p => ({ product_id: p.id, sales_price: p.sales_price ?? 0 })),
+      ...(storeSale ? { store_id: storeId } : {}),
     }
     const r = await fetch('/api/campaigns', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const j = await r.json().catch(() => ({}))
@@ -86,6 +92,23 @@ export function CreateCampaign() {
           </button>
         ))}
       </div>
+
+      {kind === 'individual' && stores.length > 0 && (
+        <div className="flex flex-wrap gap-3 items-end text-sm">
+          <label className="flex flex-col text-xs text-gray-500">Gælder
+            <select value={storeId} onChange={e => setStoreId(e.target.value)} className={input}>
+              <option value="">LoveSailing.dk (alle)</option>
+              {stores.map(s => <option key={s.id} value={s.id}>Restsalg i {s.name}</option>)}
+            </select>
+          </label>
+          {storeSale && (
+            <p className="text-xs text-gray-500 pb-2 max-w-xl">
+              Butikkens eget restsalg: vises kun på butikkens side og i butikkens udgave af shoppen, kun så længe butikken har varen
+              på ledigt lager, og uden slutdato. Førprisen og 30-dagesreglen gælder stadig. Ordrer med restsalgsprisen går altid til butikken.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-3 items-end text-sm">
         <label className="flex flex-col text-xs text-gray-500 min-w-[220px] flex-1">Navn (vises i shoppen)
@@ -122,7 +145,7 @@ export function CreateCampaign() {
         <label className="flex flex-col text-xs text-gray-500">Start
           <input type="date" value={start} onChange={e => setStart(e.target.value)} className={input} />
         </label>
-        <label className="flex flex-col text-xs text-gray-500">Slut{kind === 'individual' ? '' : ' (valgfri)'}
+        <label className="flex flex-col text-xs text-gray-500">Slut{kind === 'individual' && !storeSale ? '' : ' (valgfri)'}
           <input type="date" value={end} onChange={e => setEnd(e.target.value)} className={input} />
         </label>
         <label className="flex items-center gap-2 text-sm text-gray-700 pb-1.5">

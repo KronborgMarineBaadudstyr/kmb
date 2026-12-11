@@ -4,8 +4,9 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 import { useCart } from './_cart'
+import type { StoreBrand } from '@/lib/shop/store-context'
 
-export function ShopHeader() {
+export function ShopHeader({ brand = null }: { brand?: StoreBrand | null }) {
   const router = useRouter()
   const [q, setQ] = useState('')
   const [, startTransition] = useTransition()
@@ -21,9 +22,20 @@ export function ShopHeader() {
   return (
     <header className="ls-header">
       <div className="ls-header-inner">
-        <Link href="/" className="ls-logo">
-          <img src="/Logo-horisontal-dark.png" alt="LoveSailing.dk" height={40} />
-        </Link>
+        {brand ? (
+          // Butikkens udgave: butikkens logo/navn med "by LoveSailing.dk" under
+          <Link href={brand.home} className="ls-logo ls-logo--store">
+            {brand.logo
+              // eslint-disable-next-line @next/next/no-img-element
+              ? <img src={brand.logo} alt={brand.name} height={32} />
+              : <span className="ls-logo-store-name">{brand.name}</span>}
+            <span className="ls-logo-byline">by LoveSailing.dk</span>
+          </Link>
+        ) : (
+          <Link href="/" className="ls-logo">
+            <img src="/Logo-horisontal-dark.png" alt="LoveSailing.dk" height={40} />
+          </Link>
+        )}
 
         <form className="ls-search-bar" onSubmit={handleSearch}>
           <svg className="ls-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
@@ -45,6 +57,12 @@ export function ShopHeader() {
           <CartBtn />
         </div>
       </div>
+      {brand && (
+        <div className="ls-store-bar">
+          <span>Du handler hos <strong>{brand.name}</strong> — afhentning og levering fra butikken</span>
+          <a href={brand.leave}>Til LoveSailing.dk</a>
+        </div>
+      )}
     </header>
   )
 }
@@ -64,12 +82,12 @@ function CartBtn() {
   )
 }
 
-export function BottomNav() {
+export function BottomNav({ home = '/' }: { home?: string }) {
   const pathname = usePathname()
   const { count } = useCart()
 
   const tabs = [
-    { href: '/',           icon: <HomeIcon />,       label: 'Hjem' },
+    { href: home,          icon: <HomeIcon />,       label: 'Hjem' },
     { href: '/kategorier', icon: <GridIcon />,        label: 'Kategorier' },
     { href: '/soeg',       icon: <SearchIcon />,      label: 'Søg' },
     { href: '/kurv',       icon: <CartIcon c={count}/>, label: 'Kurv' },
@@ -79,7 +97,7 @@ export function BottomNav() {
   return (
     <nav className="ls-bottom-nav">
       {tabs.map(t => {
-        const active = t.href === '/' ? pathname === '/' : pathname.startsWith(t.href)
+        const active = t.href === home ? pathname === home : pathname.startsWith(t.href)
         return (
           <Link key={t.href} href={t.href} className={active ? 'active' : ''}>
             {t.icon}

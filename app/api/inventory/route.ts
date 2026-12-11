@@ -1,5 +1,6 @@
 import { createServiceClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
+import { getStores, stockByStore } from '@/lib/stores'
 import { requireAdmin } from '@/lib/api-admin'
 
 export const dynamic = 'force-dynamic'
@@ -52,6 +53,10 @@ export async function GET(request: Request) {
   const { data: products, error, count } = await q
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
+  // Eget lager pr. butik (migration 090) — tomt før migrationen
+  const stores  = await getStores()
+  const byStore = stores.length ? await stockByStore((products ?? []).map(p => p.id)) : new Map()
+
   const rows = (products ?? []).map(p => {
     const imgs = (p.product_images ?? []) as { url: string; is_primary: boolean; position: number }[]
     const primaryImg = imgs.find(i => i.is_primary) ?? imgs.sort((a, b) => a.position - b.position)[0]
@@ -81,6 +86,10 @@ export async function GET(request: Request) {
       primary_image_url:  primaryImg?.url ?? null,
       own_stock_quantity: ownQty,
       own_stock_reserved: ownRes,
+      own_by_store:       stores.map(st => {
+        const v = byStore.get(p.id)?.get(st.id)
+        return { store_id: st.id, name: st.name, is_main: st.is_main, quantity: v?.quantity ?? 0, reserved: v?.reserved ?? 0 }
+      }),
       supplier_total:     supplierTotal,
       supplier_reserved:  supplierReserved,
       total_stock:        totalStock,
@@ -102,6 +111,7 @@ export async function GET(request: Request) {
 
   return NextResponse.json({
     data:        filtered,
+    stores:      stores.map(st => ({ id: st.id, name: st.name, is_main: st.is_main })),
     total:       count ?? 0,
     total_pages: Math.ceil((count ?? 0) / perPage),
     page,

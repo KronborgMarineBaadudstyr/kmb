@@ -210,7 +210,7 @@ export async function GET(request: Request) {
       display_price:     sole ? (sole.sales_price ?? (p.sales_price as number | null) ?? null)
                          : split ? split.reference : ((p.sales_price as number | null) ?? null),
       outlet_count:      sole ? 0 : split ? split.outlet.length : 0,
-      offer:             offer ? { price: offer.price, before: offer.before, end_date: offer.end_date, clearance: offer.clearance } : null,
+      offer:             offer ? { price: offer.price, before: offer.before, end_date: offer.end_date, clearance: offer.clearance, ...(offer.store_id ? { store: true } : {}) } : null,
       product_images:    undefined,
     }
   })

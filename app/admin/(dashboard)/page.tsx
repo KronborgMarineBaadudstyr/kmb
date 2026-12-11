@@ -101,6 +101,17 @@ const ROADMAP: RoadmapItem[] = [
     blocker: 'afklares først: er butikken omfattet af Skattestyrelsens krav til digital salgsregistrering',
   },
   {
+    title: 'Fragtleverandør (labels og pakkeshop)',
+    why: 'Labels til ordrer direkte fra admin, og kunden vælger pakkeshop/pakkeboks i kassen.',
+    parts: ['DAO, GLS, PostNord eller en samler som Shipmondo', 'Label pr. ordre fra den butik, der ejer ordren'],
+    blocker: 'valg af fragtleverandør',
+  },
+  {
+    title: 'Flere butikker — routing, butiksadmins og afregning',
+    why: 'Kunden får automatisk nærmeste butik med varerne; butikkerne ser kun egne ordrer og lager; LoveSailings andel afregnes månedligt.',
+    parts: ['Butikker og lager pr. butik (bygget — kør migration 090/091)', 'Routing i kassen ud fra postnr./placering', 'Butiksadmins + månedlig afregning', 'Senere: kampagner pr. butik'],
+  },
+  {
     title: 'Kampagnekataloger som PDF',
     why: 'Et katalog ud fra en kampagne på Tilbud & kampagner — kampagnens varer med billeder, priser og tilbudsperiode — til tryk eller til at udgive digitalt.',
     parts: [

@@ -1,3 +1,4 @@
+import { adjustStoreStock } from '@/lib/stores'
 import { createServiceClient } from '@/lib/supabase/server'
 import { describeAvailability, type Availability } from '@/lib/supplier-availability'
 
@@ -560,7 +561,7 @@ export async function cancelStockRequests(ids: string[]): Promise<void> {
 export async function receiveStockRequest(id: string, qty: number | null, by: string): Promise<string | null> {
   if (!UUID.test(id)) return 'Ugyldig bestilling'
   const supabase = createServiceClient()
-  const { data: r } = await supabase.from('stock_requests').select('id, product_id, variant_id, qty, status, ordered').eq('id', id).maybeSingle()
+  const { data: r } = await supabase.from('stock_requests').select('*').eq('id', id).maybeSingle()
   if (!r || r.status !== 'ordered') return 'Bestillingen er allerede modtaget eller findes ikke'
   const got = qty == null ? r.qty : Math.floor(qty)
   if (!(got > 0 && got <= r.qty)) return `Antal skal være mellem 1 og ${r.qty}`
@@ -579,18 +580,16 @@ export async function receiveStockRequest(id: string, qty: number | null, by: st
     // Den modtagne del gemmes som sin egen modtagne række (historik)
     await supabase.from('stock_requests').insert({
       product_id: r.product_id, variant_id: r.variant_id, qty: got, status: 'received', ordered: r.ordered,
+      ...((r as { store_id?: string | null }).store_id ? { store_id: (r as { store_id?: string | null }).store_id } : {}),
       received_qty: got, received_at: now, received_by: by, created_by: by,
     })
   }
 
-  const table = r.variant_id ? 'product_variants' : 'products'
-  const target = r.variant_id ?? r.product_id
-  const { data: row } = await supabase.from(table).select('own_stock_quantity').eq('id', target).maybeSingle()
-  if (!row) return 'Varen findes ikke længere'
-  await supabase.from(table).update({ own_stock_quantity: (Number(row.own_stock_quantity) || 0) + got, updated_at: now }).eq('id', target)
-  await supabase.from('stock_adjustments').insert({
-    product_id: r.product_id, variant_id: r.variant_id, field: 'own_stock_quantity', delta: got,
-    reason: 'received', note: `Lagerbestilling ${ref}`.trim(), created_by: by,
+  // Lægges på butikken der bestilte (uden butik → hovedlageret)
+  const res = await adjustStoreStock({
+    storeId: (r as { store_id?: string | null }).store_id ?? null, productId: r.product_id, variantId: r.variant_id,
+    delta: got, reason: 'received', note: `Lagerbestilling ${ref}`.trim(), actor: by,
   })
+  if ('error' in res) return res.error
   return null
 }

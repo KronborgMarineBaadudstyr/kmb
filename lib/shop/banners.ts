@@ -1,4 +1,5 @@
 import { createServiceClient } from '@/lib/supabase/server'
+import { currentStore } from '@/lib/shop/store-context'
 import { todayDk } from '@/lib/shop/offers'
 import { fetchCards, type CardProduct } from '@/lib/shop/product-cards'
 
@@ -59,10 +60,19 @@ export async function campaignCards(c: CampaignRow): Promise<CardProduct[]> {
   return kindOf(c) === 'offer' ? cards.filter(p => p.offer) : cards
 }
 
+// Butikkernes egne kampagner (campaigns.store_id, migration 094): id → butik. Tom før migrationen.
+async function storeCampaigns(): Promise<Map<string, string>> {
+  const { data, error } = await createServiceClient().from('campaigns').select('id, store_id').not('store_id', 'is', null).limit(1000)
+  if (error) return new Map()
+  return new Map(((data ?? []) as { id: string; store_id: string }[]).map(r => [r.id, r.store_id]))
+}
+
+// LoveSailing.dk's forside: kun LoveSailings egne kampagner (butikkernes restsalg vises på butikkens side)
 export async function pickFrontpageBanner(): Promise<Banner | null> {
   const { data, error } = await createServiceClient().from('campaigns').select(SELECT).eq('show_on_frontpage', true).limit(50)
   if (error) return null   // migration 080 ikke kørt
-  const live = ((data ?? []) as unknown as CampaignRow[]).filter(c => isLive(c))
+  const own = await storeCampaigns()
+  const live = ((data ?? []) as unknown as CampaignRow[]).filter(c => isLive(c) && !own.has(c.id))
   // Tilfældig rækkefølge; første der har noget at vise, vinder
   for (let i = live.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [live[i], live[j]] = [live[j], live[i]] }
   for (const c of live) {
@@ -79,5 +89,8 @@ export async function getLiveCampaign(id: string): Promise<{ campaign: CampaignR
   if (res.error) res = await supabase.from('campaigns').select(SELECT_BASE).eq('id', id).maybeSingle()
   const c = res.data as unknown as CampaignRow | null
   if (!c || !isLive(c)) return null
+  // En butiks kampagne vises kun i butikkens udgave af shoppen
+  const storeId = (await storeCampaigns()).get(c.id)
+  if (storeId && storeId !== (await currentStore())?.id) return null
   return { campaign: c, banner: toBanner(c) }
 }

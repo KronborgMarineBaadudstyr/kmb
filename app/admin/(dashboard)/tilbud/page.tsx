@@ -7,6 +7,7 @@ import { campaignCompliance, type CampaignCompliance } from '@/lib/shop/offers'
 import { CreateCampaign } from './_create-campaign'
 import { FrontpageBanner, type BannerFields } from './_frontpage-banner'
 import { todayDk } from '@/lib/shop/offers'
+import { getStores } from '@/lib/stores'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +34,8 @@ async function saveCampaign(formData: FormData) {
   let fejl = ''
   const kind = String(formData.get('kind') ?? 'individual')
   if (status === 'active' && kind === 'individual' && (!start || !end)) fejl = 'Et aktivt tilbud skal have både start- og slutdato'
+  // Butikkens restsalg kører til udsolgt — slutdato er valgfri (et tilbud uden slutdato vises aldrig på LoveSailing.dk)
+  else if (status === 'active' && kind === 'store_sale' && !start) fejl = 'Et aktivt restsalg skal have en startdato'
   else if (start && end && end < start) fejl = 'Slutdatoen ligger før startdatoen'
   if (fejl) redirect(`/admin/tilbud?fejl=${encodeURIComponent(fejl)}`)
   // Sæt fra den gamle Bundler-side styres af is_active (og starts_at/ends_at)
@@ -52,14 +55,16 @@ type DealCampaign = { id: string; name: string; type: string | null; record_type
 
 export default async function OffersPage({ searchParams }: { searchParams: Promise<{ fejl?: string; gemt?: string }> }) {
   const sp = await searchParams
-  const [campaigns, { data: dealRows }, bannerRes] = await Promise.all([
+  const [campaigns, { data: dealRows }, bannerRes, stores] = await Promise.all([
     campaignCompliance(),
     createServiceClient().from('campaigns')
       .select('id, name, type, record_type, status, is_active, discount_type, discount_value, discount_pct, bundle_qty, kit_price, start_date, end_date, starts_at, ends_at, campaign_products ( product_id )')
       .or('type.in.(bundle_qty,bundle_kit),record_type.eq.bundle').order('created_at', { ascending: false }).limit(50),
     // Forsidens banner (migration 080) — læses for sig, så siden virker uden migrationen
     createServiceClient().from('campaigns').select('id, show_on_frontpage, banner_text, banner_image_url').limit(1000),
+    getStores({ activeOnly: true }),
   ])
+  const storeName = new Map(stores.map(s => [s.id, s.name]))
   const bannerMissing = !!bannerRes.error
   const banners = new Map(((bannerRes.data ?? []) as ({ id: string } & BannerFields)[]).map(b => [b.id, b]))
   const bannerOf = (id: string): BannerFields => banners.get(id) ?? { show_on_frontpage: false, banner_text: null, banner_image_url: null }
@@ -93,7 +98,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
         </ul>
       </details>
 
-      <CreateCampaign />
+      <CreateCampaign stores={stores.map(s => ({ id: s.id, name: s.name }))} />
 
       {bannerMissing && (
         <div className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-4 py-2">
@@ -111,6 +116,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
           <section key={c.id} className="bg-white border border-gray-200 rounded-lg">
             <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-baseline gap-x-4 gap-y-1">
               <h3 className="font-semibold text-gray-900">{c.name}</h3>
+              {c.store_id && <span className="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800">Restsalg i {storeName.get(c.store_id) ?? 'butik'}</span>}
               <span className={`text-xs px-2 py-0.5 rounded ${STATE[c.state]}`}>{c.state}</span>
               <span className="text-sm text-gray-600">{rabat(c)}</span>
               <span className="text-sm text-gray-600">{dato(c.start_date)} – {dato(c.end_date)}{c.days ? ` (${c.days} dage)` : ''}</span>
@@ -118,11 +124,11 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
             </div>
             <form action={saveCampaign} className="px-4 py-2 border-b border-gray-100 bg-gray-50 flex flex-wrap items-end gap-3 text-sm">
               <input type="hidden" name="id" value={c.id} />
-              <input type="hidden" name="kind" value="individual" />
+              <input type="hidden" name="kind" value={c.store_id ? 'store_sale' : 'individual'} />
               <label className="flex flex-col text-xs text-gray-500">Start
                 <input type="date" name="start_date" defaultValue={c.start_date ?? ''} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900" />
               </label>
-              <label className="flex flex-col text-xs text-gray-500">Slut (vises som &quot;Tilbud t.o.m.&quot;)
+              <label className="flex flex-col text-xs text-gray-500">{c.store_id ? "Slut (valgfri — restsalg kører til udsolgt)" : <>Slut (vises som &quot;Tilbud t.o.m.&quot;)</>}
                 <input type="date" name="end_date" defaultValue={c.end_date ?? ''} className="mt-0.5 px-2 py-1 border border-gray-300 rounded text-sm text-gray-900" />
               </label>
               <label className="flex flex-col text-xs text-gray-500">Status
@@ -134,7 +140,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
               </label>
               <button className="px-3 py-1.5 bg-gray-900 text-white rounded-md text-sm">Gem</button>
             </form>
-            {!bannerMissing && <FrontpageBanner id={c.id} initial={bannerOf(c.id)} live={c.state === 'aktiv' && shown > 0} />}
+            {!bannerMissing && !c.store_id && <FrontpageBanner id={c.id} initial={bannerOf(c.id)} live={c.state === 'aktiv' && shown > 0} />}
             {c.rows.length > 0 && (
               <table className="w-full text-sm">
                 <thead className="text-xs text-gray-500 text-left bg-gray-50">
